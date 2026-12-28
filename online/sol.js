@@ -47,10 +47,13 @@ function settings(v, home) {
   const s = v && typeof v === 'object' ? v : {}, num = (k, min, max, usual) => (typeof s[k] === 'number' && s[k] >= min && s[k] <= max ? s[k] : s[k] === null && k !== 'rate' && k !== 'low' ? null : usual == null ? null : usual);
   return { since: home.since || '', rate: num('rate', 0.01, 1000, home.rate || 13.48), credit: num('credit', 0, 1000), low: num('low', 1, 99, 20), capacity: num('capacity', 0.1, 10000, home.capacity), cost: num('cost', 1, 1e9, home.cost), bill: num('bill', 1, 1e8, home.bill) };
 }
-function figures({ data, live, now, home, settings: s }) {
+function modelOf(data) {
   const curves = {};
   for (const d of Object.keys(data.curves)) { const c = data.curves[d], total = {}; for (const f of Object.keys(c.kw)) total[f] = SC.integrate(c.min, c.kw[f]); curves[d] = { ...c, total }; }
-  return { ...settings(s, home), now, model: SC.Model({ day: data.day, curves, official: data.day }), live: live && { lines: null, ...live, at: SC.readingTime(live.day, live.min) } };
+  return SC.Model({ day: data.day, curves, official: data.day });
+}
+function figures({ data, live, now, home, settings: s }) {
+  return { ...settings(s, home), now, model: modelOf(data), live: live && { lines: null, ...live, at: SC.readingTime(live.day, live.min) } };
 }
 const said = (type, text) => ({ type, content: [{ type: 'text', text }] });
 /* The talk so far, as the page kept it. It has to start with the family and take turns. */
@@ -121,4 +124,4 @@ function Sol({ ai, model, log = () => {}, now = Date.now, pause = PAUSE }) {
     throw new SolError(503, 'I could not finish that answer. Try asking about one thing at a time.');
   };
 }
-module.exports = { Sol, SolError, gemini };
+module.exports = { Sol, SolError, gemini, modelOf };

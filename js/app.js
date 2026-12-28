@@ -284,7 +284,11 @@
         : ['In Chrome or Edge, use the install button at the right end of the address bar, or the browser menu. It then opens in its own window.', here && 'On a phone this needs the online version, because this address only works on this computer.'].filter(Boolean));
   }
 
-  const makeSettings = () => SC.Settings({ prefs, notes, changed: key => { savePrefs(); if (key === 'theme') applyTheme(); drawNotes(); },
+  /* Phone notifications. The address of this device's browser is known only to the online version. */
+  const push = SC.Push({ call: api, key: () => helper && helper.pushKey, low: () => prefs.low, online: () => online(), here, installed, install: () => install(), read: () => prefs.push, write: v => { prefs.push = v; savePrefs(); } });
+  if (served && navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', e => { if (e.data && typeof e.data.open === 'string' && e.data.open.startsWith('#')) location.hash = e.data.open; }); // a tapped notification
+
+  const makeSettings = () => SC.Settings({ prefs, notes, push: served ? push.el : null, changed: key => { savePrefs(); if (key === 'theme') applyTheme(); if (key === 'low') push.sync(); drawNotes(); },
     rows: () => {
       const has = !demo && LEVELS.concat('curves').some(l => Object.keys(data[l]).length), on = helper && helper.connected, login = on && helper.state === 'login';
       return [
@@ -298,7 +302,7 @@
   function renderSettings() {
     setPage = setPage || makeSettings();
     if (!setPage.el.isConnected) main.replaceChildren(setPage.el);
-    setPage.update(); drawNotes();
+    setPage.update(); push.draw(); drawNotes();
   }
 
   const short = d => `${+d.slice(8)} ${MON[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}`;
@@ -404,7 +408,7 @@
       try {
         await source.call('/api/login', { password: pw.value });
         main.replaceChildren(stateCard('wait', 'Getting your figures…', 'This usually takes a few seconds.'));
-        await poll(); render(); if (helper) quick();
+        push.forget(); await poll(); render(); push.sync(); if (helper) quick(); // a new family password starts notifications afresh
       } catch (x) { err.textContent = x instanceof TypeError ? 'No connection. Check your internet, then try again.' : x.message; ok.disabled = false; ok.textContent = 'Sign in'; pw.select(); }
     } }, icon('key'), h('h2', {}, 'Family sign-in'), h('p', {}, 'Enter the family password to see your solar figures. This device then stays signed in.'),
     h('input', { type: 'text', name: 'username', autocomplete: 'username', value: 'SolarCerv', hidden: true }),
@@ -413,7 +417,7 @@
     return form;
   }
   async function signOut() {
-    try { await source.call('/api/logout', {}); } catch (e) { return $('msg').replaceChildren(note('Not signed out.', 'Check your internet, then try again.', true)); }
+    try { await push.stop(); await source.call('/api/logout', {}); } catch (e) { return $('msg').replaceChildren(note('Not signed out.', 'Check your internet, then try again.', true)); }
     await poll(); house = {}; Object.assign(prefs, BASE, own); setPage = null; location.hash = '#home'; render();
   }
 
@@ -651,7 +655,8 @@
       document.addEventListener('visibilitychange', () => { if (!here && !document.hidden) poll(); });
     }
     if (helper && helper.connected) quick();
-    if (served && navigator.serviceWorker) navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {}); // only for opening without a connection
+    if (served && navigator.serviceWorker) navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {}); // for opening without a connection, and for notifications
+    if (online()) push.sync();
   })().catch(e => {
     console.error(e);
     main.replaceChildren(stateCard('warn', 'SolarCerv could not open', 'Reload the page. If this keeps happening, close SolarCerv and start it again.', h('button', { class: 'primary', onclick: () => location.reload() }, 'Reload')));

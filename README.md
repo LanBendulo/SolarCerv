@@ -12,7 +12,7 @@ Tabs: **Home** (what is happening now), **Day** (12 AM to 12 AM, next to earlier
 - Saved today = (home use - bought) x rate, from Sungrow's own daily totals, not from single readings.
 - Davao Light bill: without solar = home use x rate; with solar = kWh bought x rate, for each calendar month since the first full day with solar. The full-month estimate is the average of the last full days (30 at most) x 30.4.
 - Payback = total saved / system cost, counted from the first full day with solar. A date shows only after 30 full days, from the average day so far. Credit for power sent back counts only with net metering on.
-- Alerts, inside the page only: battery at or below the limit; no reading for 30 minutes; solar well below recent days.
+- Alerts, on the page and as phone notifications: battery at or below the limit; no reading for 30 minutes; solar well below recent days.
 - Solar alert: from noon, solar is compared with the same half hours (8 AM to 4 PM) of up to 7 days before. It shows under 60% of usual. Times when a full battery makes the inverter hold the panels back are left out, because that is normal. It needs 3 earlier days and about 2 hours to compare.
 - `sw.js` keeps a copy of the app files (never figures), so SolarCerv opens and says what to do when the helper or the internet is off. A new file in `index.html` must be added there too; a test checks this.
 - Battery tonight = capacity x (battery % - limit), divided by the average load of recent full nights. Before 6 PM it starts from the usual 6 PM level of the last 7 days.
@@ -41,6 +41,15 @@ The same page on Vercel, for phones and for when the home computer is off. Every
 - Change the family password: double-click **Change family password.cmd**. Everybody then has to sign in again.
 
 Secrets live only in Vercel environment variables: `SUNGROW_APPKEY`, `SUNGROW_SECRET`, `SESSION_SECRET`, `PAIR_KEY` (also in `online.json` on the home computer), `FAMILY_PASSWORD`, and `HOME_SETTINGS`, for example `{"since":"2026-01-31","cost":300000,"bill":9000,"capacity":10,"rate":13.48}`. The home computer reads the same settings from `home.json` in its data folder. None of this belongs in this repository, which is public.
+
+## Phone notifications
+
+Turned on per device in Settings, in the online version. On an iPhone SolarCerv must first be added to the home screen.
+
+- `api/watch.mjs` runs every 15 minutes (the most Vercel's free plan allows, up to 15 minutes late) and asks Sungrow for one reading, only while some device has notifications on. Solar is judged in the 2:20 PM run of `api/keep.mjs`, which knows the past days.
+- `online/notify.js` decides what is due. Each event is told once per device: battery at that device's limit once a night, readings that stop for 45 minutes, readings that are back, access that ran out.
+- `online/push.js` encrypts each message for one device, so the delivery service (Google, Apple, Mozilla, Microsoft) cannot read it. The keys come from `SESSION_SECRET`. The list of devices is kept encrypted in the Blob store; a new family password empties it.
+- Storage reads are limited each month on the free plan, and going over blocks the store for 30 days. So encrypted copies of the small files wait in Vercel's Runtime Cache, and a normal check reads no storage.
 
 ## Sol, the chat
 

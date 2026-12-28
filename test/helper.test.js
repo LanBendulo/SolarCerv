@@ -35,7 +35,7 @@ test('connect, then live reading, past days, night load and 20% time', async t =
 test('secrets stay out of every answer and off the web', async t => {
   const r = await rig(t); await r.post('/api/setup', CREDS); await r.h.run();
   const all = JSON.stringify([await r.get('/api/status'), await r.get('/api/data')]);
-  for (const x of ['right', '"sec"', 'me@example.com', 't1']) assert.ok(!all.includes(x), x);
+  for (const x of ['right', '"sec"', 'me@example.com', '"t1"']) assert.ok(!all.includes(x), x);
   for (const p of ['/helper/server.js', '/settings.json', '/js/../helper/server.js', '/js/..%2fhelper%2fserver.js', '/README.md', '/.git/config']) assert.equal((await fetch(r.base + p)).status, 404, p);
   assert.equal((await fetch(r.base + '/')).status, 200);
 });

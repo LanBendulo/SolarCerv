@@ -4,22 +4,26 @@
             .conflict when the file is no longer the one with that tag.
      cache: short memory shared between running copies, {get(key), set(key, value, seconds)}. It may forget.
      later: keeps work going after the answer was sent.
-     ai: sends one request to the AI model and returns its message. Sol's own rules are in sol.js. */
+     ai: sends one request to the AI model and returns its message. Sol's own rules are in sol.js.
+     post: sends one notification to the delivery service of a phone's browser, like fetch. */
 'use strict';
 const crypto = require('node:crypto'), zlib = require('node:zlib');
 const { Client, ApiError } = require('../helper/isolarcloud');
 const { Collector, LIVE_MS, dayOf } = require('../helper/collector');
-const { Sol, SolError } = require('./sol');
+const { Sol, SolError, modelOf } = require('./sol');
+const { readDevice, keysFrom, send: deliver } = require('./push'), { KINDS, due } = require('./notify');
+const { readingTime } = require('../js/flow');
 
 const COOKIE = '__Host-solarcerv', STAY = 90 * 86400, HOUR = 36e5;
 const TRIES = 8, TRY_WINDOW = 15 * 60; // wrong passwords per address, per 15 minutes
 const RUN_MS = 200000, SAVE_MS = HOUR, WAIT_MS = 7000;
 const NEEDED = ['SUNGROW_APPKEY', 'SUNGROW_SECRET', 'SESSION_SECRET', 'FAMILY_PASSWORD'];
 const ASKS = 150; // questions to the AI a day, for the whole family
+const DEVICES = 20; // phones and computers that get notifications
 const HOME = ['since', 'cost', 'bill', 'capacity', 'rate'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-function createSite({ env, store, cache, later, ai, host, gap, now = Date.now, wait = WAIT_MS, slow = 600, log = () => {} }) {
+function createSite({ env, store, cache, later, ai, post, host, gap, now = Date.now, wait = WAIT_MS, slow = 600, log = () => {} }) {
   const ready = NEEDED.every(k => env[k]) && env.FAMILY_PASSWORD.length >= 10 && env.SESSION_SECRET.length >= 32;
   const derive = use => crypto.createHmac('sha256', env.SESSION_SECRET).update(use).digest();
   const same = (a, b) => { const h = x => crypto.createHash('sha256').update(String(x)).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
@@ -51,13 +55,23 @@ function createSite({ env, store, cache, later, ai, host, gap, now = Date.now, w
   const unseal = b => { const d = crypto.createDecipheriv('aes-256-gcm', derive('pass'), b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()])); };
   const none = () => new ApiError('The access to Sungrow has not been handed over yet.', 'OAUTH', true);
   let held = null; // {token, refresh, expires, plant, gone, lock} as last read
-  async function readPass() { const f = await store.get('pass'); held = f && Object.assign(unseal(f.body), { tag: f.tag }); return held; }
-  async function writePass(p, tag) { const { tag: _, ...v } = p; held = { ...v, tag: await store.put('pass', seal(v), tag) }; return held; }
+  async function readPass() { const f = await store.get('pass'); held = f && Object.assign(unseal(f.body), { tag: f.tag }); await remember('pass', f && f.body); return held; }
+  async function writePass(p, tag) { const { tag: _, ...v } = p, body = seal(v); held = { ...v, tag: await store.put('pass', body, tag) }; await remember('pass', body); return held; }
+  /* Reading storage is limited each month, so an encrypted copy also waits in the shared memory. Only for reading: whoever
+     wants to change a file reads the real one first. */
+  const remember = (name, body) => cache.set('kept:' + name, body ? b64(body) : 'none', 6 * 3600).catch(() => {});
+  const b64 = b => Buffer.from(b).toString('base64');
+  async function recall(name) {
+    const s = await cache.get('kept:' + name).catch(() => null);
+    try { return !s ? undefined : s === 'none' ? null : unseal(Buffer.from(s, 'base64')); } catch (e) { return undefined; }
+  }
   /* A working pass. Each renewal replaces the old pass, so only one copy of this program may renew at a time.
      bad: a pass that Sungrow refused. least: how long it must still work. */
   async function freshPass({ bad, least = HOUR } = {}) {
     const fine = p => p && !p.gone && p.token !== bad && p.expires - now() > least;
     if (fine(held)) return held;
+    const copy = bad ? null : await recall('pass');
+    if (fine(copy)) return (held = copy);
     for (let i = 0; i < 12; i++) {
       const p = await readPass();
       if (!p) throw none();
@@ -75,6 +89,24 @@ function createSite({ env, store, cache, later, ai, host, gap, now = Date.now, w
       for (let t = 0; ; t++) try { return await writePass(next); } catch (e) { if (t === 4) throw e; await sleep(500 * t); } // the old one is used up, so do not lose this
     }
     throw new ApiError('Sungrow could not renew the access pass. It will try again shortly.', 'OAUTH');
+  }
+
+  /* ---------- small shared files, encrypted ---------- */
+  async function read(name) {
+    const v = await recall(name);
+    if (v !== undefined) return v;
+    const f = await store.get(name); await remember(name, f && f.body);
+    return f && unseal(f.body);
+  }
+  /* edit(value) returns the new value, or null to leave it. It runs again when another copy changed the file meanwhile. */
+  async function change(name, edit) {
+    for (let i = 0; i < 6; i++) {
+      const f = await store.get(name), v = edit(f ? unseal(f.body) : null);
+      if (!v) return;
+      const body = seal(v);
+      try { await store.put(name, body, f ? f.tag : undefined); await remember(name, body); return; } catch (e) { if (!e.conflict) throw e; }
+    }
+    throw new Error(`Could not save ${name}.`);
   }
 
   /* ---------- the figures ---------- */
@@ -138,8 +170,72 @@ function createSite({ env, store, cache, later, ai, host, gap, now = Date.now, w
     const r = run(); later(r.all);
     await Promise.race([r.live, sleep(wait)]);
   }
+  /* ---------- phone notifications ---------- */
+  const keys = ready ? keysFrom(derive('push')) : null;
+  const mark = () => crypto.createHmac('sha256', derive('session|' + env.FAMILY_PASSWORD)).update('push').digest('base64url').slice(0, 22); // a new password also stops the notifications of devices that do not have it
+  async function tell(device, msg, from) {
+    const { kind, id, ...text } = msg;
+    const r = await deliver({ keys, device, from, now: now(), post, pause: slow, msg: { ...text, tag: kind === 'back' ? 'old' : kind } });
+    if (r !== 'ok') log(`Notification ${kind}: ${r}`);
+    return r;
+  }
+  /* Tells each device what is new to it. It is noted as told first, so a failure can never repeat a message all day. */
+  async function notify(o) {
+    const p = await read('push'), at = now(), mine = mark();
+    const list = d => (d.mark === mine ? due(d, { ...o, now: at, since: home().since }) : []);
+    if (!p || !p.devices.some(d => list(d).length)) return 0;
+    let jobs = [];
+    await change('push', v => {
+      jobs = [];
+      if (!v) return null;
+      for (const d of v.devices) for (const m of list(d)) { d.sent = { ...d.sent, [m.kind]: m.id }; jobs.push([d, m]); }
+      return jobs.length ? v : null;
+    });
+    const gone = new Set();
+    await Promise.all(jobs.map(async ([d, m]) => { if (await tell(d, m, p.from) === 'gone') gone.add(d.endpoint); }));
+    if (gone.size) await change('push', v => v && { ...v, devices: v.devices.filter(d => !gone.has(d.endpoint)) });
+    return jobs.length;
+  }
+  /* Every 15 minutes, day and night: one reading, and only when some device wants to be told. */
+  async function watch() {
+    if (!ready) throw new Error('Not set up.');
+    const p = await read('push'), mine = mark();
+    if (!p || !p.devices.some(d => d.mark === mine && d.wants.length)) return 'nobody asked';
+    let live = null, gone = null;
+    try {
+      const seen = await cache.get('live').catch(() => null);
+      if (seen && seen.live && now() - seen.at < LIVE_MS) live = seen.live; else {
+        const pass = await freshPass(), client = new Client({ creds: { mode: 'oauth', appkey: env.SUNGROW_APPKEY, secret: env.SUNGROW_SECRET, token: pass.token, expires: pass.expires }, host, gap, now });
+        client.borrow = bad => freshPass({ bad });
+        live = await client.live(pass.plant);
+        if (live) await cache.set('live', { at: now(), live }, LIVE_MS / 1000).catch(() => {});
+      }
+    } catch (e) { log(e.message); if (!e.fatal) return 'no answer'; gone = e.message; } // no answer from Sungrow says nothing about the house
+    return `${await notify({ gone, live: live && { ...live, at: readingTime(live.day, live.min) } })} sent`;
+  }
+  /* What a signed-in device asks for. Every request names the device by the address its browser was given. */
+  async function devices(b, from) {
+    if (typeof b.off === 'string') { await change('push', v => v && { ...v, devices: v.devices.filter(d => d.endpoint !== b.off) }); return send(200, { ok: true }); }
+    const dev = readDevice(b.device);
+    if (!dev) return send(400, { error: 'This browser’s notifications are not supported.' });
+    if (b.test) {
+      const p = await read('push');
+      if (!p || !p.devices.some(d => d.endpoint === dev.endpoint)) return send(404, { error: 'Notifications are not on for this device. Turn them off and on again.' });
+      const r = await tell(dev, { kind: 'test', title: 'SolarCerv notifications work', body: 'This is how alerts will look on this device.', url: '/#home', hours: 1 }, from);
+      return r === 'ok' ? send(200, { ok: true }) : send(502, { error: r === 'gone' ? 'This device no longer accepts them. Turn notifications off and on again.' : 'It could not be delivered. Try again in a minute.' });
+    }
+    const wants = KINDS.filter(k => Array.isArray(b.wants) && b.wants.includes(k)), low = typeof b.low === 'number' && b.low >= 1 && b.low <= 99 ? b.low : 20;
+    let full = false;
+    await change('push', v => {
+      const all = (v ? v.devices : []).filter(d => d.mark === mark()), old = all.find(d => d.endpoint === dev.endpoint), rest = all.filter(d => d !== old);
+      full = rest.length >= DEVICES;
+      return full ? null : { from, devices: [...rest, { ...dev, wants, low, mark: mark(), sent: old ? old.sent : {} }] };
+    });
+    return full ? send(409, { error: `Notifications are already on for ${DEVICES} devices.` }) : send(200, { ok: true });
+  }
+
   const home = () => { try { const j = JSON.parse(env.HOME_SETTINGS || '{}'), out = {}; for (const k of HOME) if (j[k] != null) out[k] = j[k]; return out; } catch (e) { return {}; } };
-  const status = () => ({ version: box.version(), ...st, online: true, connected: true, plant: held && held.plant ? held.plant.name : null, live: box.live, home: home() });
+  const status = () => ({ version: box.version(), ...st, online: true, connected: true, plant: held && held.plant ? held.plant.name : null, live: box.live, home: home(), pushKey: keys.pub });
 
   /* ---------- answers ---------- */
   function send(code, body, headers, req) {
@@ -188,7 +284,7 @@ function createSite({ env, store, cache, later, ai, host, gap, now = Date.now, w
         const b = await readBody(req);
         if (!b) return send(400, { error: 'Not allowed.' });
         if (path === '/api/logout') return send(200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
-        if (path === '/api/ask') return signedIn(req) ? await ask(b) : send(401, { locked: true, ready: true, error: 'Sign in with the family password.' });
+        if (['/api/ask', '/api/push'].includes(path)) return !signedIn(req) ? send(401, { locked: true, ready: true, error: 'Sign in with the family password.' }) : path === '/api/ask' ? await ask(b) : await devices(b, url.origin);
         if (path !== '/api/login') return send(404, { error: 'Not found.' });
         if (await tries(req) >= TRIES) return tooMany();
         if (typeof b.password !== 'string' || !same(b.password.trim(), env.FAMILY_PASSWORD)) { await wrong(req); return send(403, { error: 'That is not the family password.' }); }
@@ -224,8 +320,10 @@ function createSite({ env, store, cache, later, ai, host, gap, now = Date.now, w
     if (!ready) throw new Error('Not set up.');
     await load(); final = true;
     await run(30 * HOUR).all;
+    const l = st.state === 'on' && box.live;
+    await notify({ gone: st.state === 'login' ? st.error : null, live: l && { ...l, at: readingTime(l.day, l.min) }, model: l ? modelOf(box.data()) : null }).catch(e => log('Not notified: ' + e.message));
     if (st.state !== 'on') throw new Error(st.error);
   }
-  return { handle, keep, status };
+  return { handle, keep, watch, status };
 }
 module.exports = { createSite };

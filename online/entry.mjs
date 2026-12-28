@@ -19,4 +19,4 @@ const cache = { get: async k => getCache().get(k), set: async (k, v, ttl) => get
 /* Without a key Sol's buttons still work, and typed questions say they are not switched on. */
 const ai = process.env.GEMINI_API_KEY ? sol.gemini(process.env.GEMINI_API_KEY.trim()) : undefined;
 
-export const { handle, keep } = site.createSite({ env: process.env, store, cache, later: waitUntil, ai, log: m => console.error(m) });
+export const { handle, keep, watch } = site.createSite({ env: process.env, store, cache, later: waitUntil, ai, log: m => console.error(m) });

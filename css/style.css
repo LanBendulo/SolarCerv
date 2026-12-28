@@ -258,7 +258,7 @@ button.danger { color: var(--bad); }
 .set-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .group > h2 { font-size: 18px; margin-bottom: 4px; }
 .field { display: flex; gap: 8px 20px; align-items: center; justify-content: space-between; padding: 13px 0; }
-.field + .field, .group > .field + .field { border-top: 1px solid var(--grid); }
+.field + .field, .group > .field + .field, .push .field + div .field { border-top: 1px solid var(--grid); }
 .field > div:first-child { min-width: 0; flex: 1 1 180px; } .field label, .field > div > b { font-weight: 600; } .field p { font-size: 13px; }
 .field button { min-height: 44px; flex: none; }
 .unit-box { display: flex; align-items: center; gap: 6px; background: var(--page); border: 1px solid var(--border); border-radius: 12px; padding: 0 12px; flex: none; }

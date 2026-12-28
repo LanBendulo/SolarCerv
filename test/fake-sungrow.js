@@ -4,7 +4,7 @@ module.exports = function fake(opt) {
   const seen = [], s = { password: 'right', token: 't1', today: '2026-12-28', nowMin: 600, ...opt };
   const kw = m => { const pv = m > 420 && m < 1020 ? 4000 : 0; return { p13003: pv, p13119: 1500, p13149: m < 360 && m >= 180 ? 1500 : 0, p13121: 0, p13126: pv ? 2500 : 0, p13150: pv ? 0 : 1500 }; };
   const soc = m => (m < 420 ? Math.max(0.1, 0.37 - m / 60 * 0.09) : m < 1020 ? 0.9 : 1 - (m - 1020) / 60 * 0.09);
-  const row = m => ({ ...Object.fromEntries(Object.entries(kw(m)).map(([k, v]) => [k, String(v)])), p13141: soc(m).toFixed(3) });
+  const row = m => ({ ...Object.fromEntries(Object.entries(kw(m)).map(([k, v]) => [k, String(v)])), p13141: (s.soc == null ? soc(m) : s.soc).toFixed(3) });
   const totals = { p13112: 40000, p13199: 43300, p13147: 4500, p13122: 200, p13028: 12000, p13029: 11000 };
   const server = http.createServer(async (req, res) => {
     let raw = ''; for await (const c of req) raw += c;

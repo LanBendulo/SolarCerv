@@ -20,7 +20,7 @@
     return n >= l.min && n <= l.max ? { value: n } : { error: l.say };
   };
 
-  /* ctx: {prefs, changed(key), cloud(), importFiles(), data(), rows()} */
+  /* ctx: {prefs, changed(key), rows(), push: the notifications card or null} */
   SC.Settings = function (ctx) {
     const { prefs } = ctx, said = h('span', { class: 'saved-tag', role: 'status' });
     let timer;
@@ -60,7 +60,8 @@
         group('Solar system',
           field('cost', 'System cost', 'Used for the payback bar.', null, prefs.currency),
           field('capacity', 'Total battery capacity', 'Used to estimate if the battery lasts the night.', 'kWh'),
-          field('low', 'Low-battery limit', 'An alert shows in the app when the battery is at or below this.', '%')),
+          field('low', 'Low-battery limit', 'Alerts use this: in the app, and on phones with notifications on.', '%')),
+        ctx.push,
         group('Look',
           h('div', { class: 'field' }, h('div', {}, h('b', {}, 'Theme'), h('p', { class: 'muted' }, 'Auto follows this device.')), theme),
           h('div', { class: 'field' }, h('div', {}, h('label', { for: 'set-cur' }, 'Currency symbol')), cur)),
