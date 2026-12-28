@@ -26,8 +26,9 @@ Tabs: **Home** (what is happening now), **Day** (12 AM to 12 AM, next to earlier
 - Budget: what this month cost so far, plus the average of the last full days for each day left. It warns from the 5th of the month, when the month looks more than 5% over, and again when it is over.
 - `js/summary.js` draws one month on a picture to share, and puts every day, month, bill and reading in one Excel file (Settings, Download everything). Both are made on the device.
 
-## Sun ahead
+## Solar forecast
 
+- The card on Home is drawn by `js/forecast.js`.
 - `js/sky.js` turns the weather forecast into kWh: it compares past sunlight with what the panels made in the same hours, leaving out hours when a full battery held them back. It needs 3 days to start, and 5 full days of use before it says anything about the battery.
 - The server asks [Open-Meteo](https://open-meteo.com/) (free, no key) every 3 hours at most, only while someone is looking or for the evening notification. The page itself never contacts it.
 - `PLACE` in Vercel is "latitude,longitude" with one decimal at most, about 11 km, so the house is not told. Without it there is no forecast.

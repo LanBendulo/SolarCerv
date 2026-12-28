@@ -70,7 +70,7 @@ const look = (o = {}) => { const min = o.min == null ? 420 : o.min, live = { day
 const full = Array.from({ length: 24 }, (_, h) => sun(h) * 0.008).reduce((a, b) => a + b, 0);
 
 test('forecast: the sunlight and what these panels made of it before', () => {
-  const x = look(); near(x.today.kwh, full, 0.01); near(x.tomorrow.kwh, full, 0.01); near(x.tomorrow.sun, 1); assert.equal(x.days, 7);
+  const x = look(); near(x.today.kwh, full, 0.01); near(x.tomorrow.kwh, full, 0.01); near(x.tomorrow.sun, 1); assert.equal(x.days, 7); assert.equal(x.tomorrow.hours.length, 24); near(x.tomorrow.hours.reduce((a, b) => a + b, 0), x.tomorrow.kwh); assert.equal(x.tomorrow.hours[2], 0);
   near(look({ more: { sky: skyOf(0.5) } }).tomorrow.kwh, full / 2, 0.1); assert.equal(SC.skyWords(look({ more: { sky: skyOf(0.5) } }).tomorrow).sun, 'less sun than usual');
   near(look({ more: { model: past(7, { held: true }) } }).tomorrow.kwh, full, full * 0.25); // hours when a full battery held the panels back do not count
   assert.equal(SC.skyWords(x.tomorrow).best, '9 AM to 3 PM'); assert.ok(look({ min: 900 }).today.left < full / 4);

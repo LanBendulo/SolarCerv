@@ -37,8 +37,8 @@
   }
 
   /* o: {model, sky, live, now, since, low, capacity}. Returns null or {missing} when it cannot be worked out honestly, else
-     {today, tomorrow, extraNow, days}: each day {day, kwh, left, sun, best, fill}.
-     kwh: what the panels could make. sun: against the last days, 1 is the same. best: {from, to}, the hours with the strongest sun.
+     {today, tomorrow, extraNow, days}: each day {day, hours, kwh, left, sun, best, fill}.
+     hours: kWh for each hour. kwh: what the panels could make in all. sun: against the last days, 1 is the same. best: {from, to}, the hours with the strongest sun.
      fill: how likely the battery gets full, 0 to 1: the share of the last days of real use on which this much sun would fill it.
      How much the home uses differs a lot from day to day, so no time is given. */
   function outlook(o) {
@@ -54,7 +54,7 @@
       let from = v.indexOf(peak), to = from; while (v[from - 1] >= peak * 0.75) from--; while (v[to + 1] >= peak * 0.75) to++;
       return { from: from * 60, to: (to + 1) * 60 };
     };
-    const day = d => ({ day: d, kwh: sum(hours.map(h => solar(d, h))), left: null, sun: usual ? sum(sky.days[d]) / usual : null, best: strongest(d), fill: null });
+    const day = d => ({ day: d, hours: hours.map(h => solar(d, h)), kwh: sum(hours.map(h => solar(d, h))), left: null, sun: usual ? sum(sky.days[d]) / usual : null, best: strongest(d), fill: null });
     const out = { today: day(t.day), tomorrow: day(next), extraNow: null, days: y.days };
     out.today.left = sum(hours.map(h => (h < hour ? 0 : solar(t.day, h) * (h === hour ? rest : 1))));
 

@@ -4,7 +4,7 @@
   const SC = root.SC = root.SC || {};
   const { h } = SC;
   const KINDS = [['battery', 'Battery at your limit', low => `When it comes down to ${low}%`], ['old', 'Readings stop', () => 'After 45 minutes without a new one, and again when they are back'], ['solar', 'Solar is unusually low', () => 'Checked once a day, around 2:30 PM'],
-    ['budget', 'Grid budget', () => 'When you may go over the budget set in Savings, and when you do'], ['month', 'Monthly summary', () => 'What you saved, on the 1st of each month'], ['sky', 'Tomorrow’s sun', () => 'Every evening, around 8:30 PM']], USUAL = KINDS.map(k => k[0]).filter(k => k !== 'sky');
+    ['budget', 'Grid budget', () => 'When you may go over the budget set in Savings, and when you do'], ['month', 'Monthly summary', () => 'What you saved, on the 1st of each month'], ['sky', 'Solar forecast for tomorrow', () => 'Every evening, around 8:30 PM']], USUAL = KINDS.map(k => k[0]).filter(k => k !== 'sky');
   const WEEK = 7 * 864e5, bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
   /* ctx: {call(url, body), key(), low(), online(), here, installed(), install(), read(), write(v)}. read/write: what this device chose. */

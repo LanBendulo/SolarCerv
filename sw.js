@@ -1,8 +1,8 @@
 /* Keeps a copy of the app itself, so it opens and explains what is wrong when there is no connection.
    The network always comes first, so an update is never held back. Figures (/api/) are never kept here. */
 'use strict';
-const CACHE = 'solarcerv-app-6', WAIT = 4000;
-const FILES = ['/', '/css/style.css', '/vendor/xlsx.full.min.js', '/js/core.js', '/js/flow.js', '/js/alerts.js', '/js/bills.js', '/js/sky.js', '/js/source.js', '/js/charts.js', '/js/picture.js', '/js/home.js', '/js/day.js', '/js/billbook.js', '/js/summary.js', '/js/savings.js', '/js/records.js', '/js/push.js', '/js/settings.js', '/js/demo.js', '/js/facts.js', '/js/sprite.js', '/js/sol.js', '/js/app.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png'];
+const CACHE = 'solarcerv-app-7', WAIT = 4000;
+const FILES = ['/', '/css/style.css', '/vendor/xlsx.full.min.js', '/js/core.js', '/js/flow.js', '/js/alerts.js', '/js/bills.js', '/js/sky.js', '/js/source.js', '/js/charts.js', '/js/picture.js', '/js/forecast.js', '/js/home.js', '/js/day.js', '/js/billbook.js', '/js/summary.js', '/js/savings.js', '/js/records.js', '/js/push.js', '/js/settings.js', '/js/demo.js', '/js/facts.js', '/js/sprite.js', '/js/sol.js', '/js/app.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(all => Promise.all(all.filter(k => k.startsWith('solarcerv-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

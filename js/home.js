@@ -51,10 +51,8 @@
         () => `Use: your average load from 6 PM to 6 AM over the last ${est.nights} full nights, ${power(est.avg).join(' ')}.`,
         'A night with more aircon than usual will end sooner. “Until morning” means 6 AM.'));
 
-    const spare = h('div', { class: 'answer' }), suns = h('div', { class: 'facts two' }), fills = h('p', {}), skyNote = h('p', { class: 'muted fine' }, 'Weather from ', h('a', { class: 'link', href: 'https://open-meteo.com/', target: '_blank', rel: 'noopener noreferrer' }, 'Open-Meteo.com'));
-    const ahead = h('section', { class: 'card tonight ahead', hidden: true }, h('div', { class: 'row' }, h('h2', {}, 'Sun ahead'), h('span', { class: 'tag' }, 'Estimate')), spare, suns, fills,
-      how('Sun ahead', () => `The weather forecast gives the sunlight for each hour. Your last ${sun.days} days show how much your panels make from it when nothing holds them back.`, 'It is what the panels could make. When the battery is full and the home needs little, they make less.',
-        'The battery part tries the expected sun on each of your last days of real power use.', 'Best time means the hours with the strongest sun. Big appliances used then take the least from the battery and the grid.', 'Weather forecasts can be wrong, mostly on days with passing rain.'), skyNote);
+    const cast = SC.Forecast(how('Solar forecast', () => `The weather forecast gives the sunlight for each hour. Your last ${sun.days} days show how much your panels make from it when nothing holds them back.`, 'It is what the panels could make. When the battery is full and the home needs little, they make less.',
+      'The battery part tries the expected sun on each of your last days of real power use.', 'Best time means the hours with the strongest sun. Big appliances used then take the least from the battery and the grid.', 'Weather forecasts can be wrong, mostly on days with passing rain.'));
 
     const kwBox = h('div', {}), socBox = h('div', {}), chartNote = h('p', { class: 'muted' });
     const key = (name, c) => h('li', {}, h('i', { class: 'ln', style: `background:var(${c})` }), name);
@@ -63,10 +61,10 @@
 
     const sky = h('section', { class: 'card flow-card' }, pic.el, why);
     const el = h('div', { class: 'home' },
-      h('section', { class: 'status', 'aria-live': 'polite' }, say, h('p', { class: 'muted' }, age, extra)), slot, banner,
+      h('section', { class: 'status', 'aria-live': 'polite' }, say, h('p', { class: 'muted' }, age, extra)), cast.chip, slot, banner,
       h('div', { class: 'home-grid' },
-        sky,
-        h('div', { class: 'home-side' }, h('div', { class: 'big-tiles' }, bat.el, saved.el, own.el), night), ahead),
+        sky, cast.el,
+        h('div', { class: 'home-side' }, h('div', { class: 'big-tiles' }, bat.el, saved.el, own.el), night)),
       chart);
 
     /* s: {live, total, model, prefs, rate, sky, cash, now, demo, trouble, waiting, none} */
@@ -130,15 +128,8 @@
 
     function drawAhead(live, now) {
       sun = st.demo ? null : SC.outlook({ model: st.model, sky: st.sky, live: st.lost ? null : live, now, since: st.since, low: st.prefs.low, capacity: st.prefs.capacity });
-      ahead.hidden = !sun || !!sun.missing;
-      if (ahead.hidden) return;
-      spare.hidden = !sun.extraNow;
-      if (sun.extraNow) spare.textContent = `Good time for big appliances: about ${sun.extraNow.toFixed(1)}\u00a0kW to spare now`;
-      const late = sun.today.left < 1, block = (name, d) => { const w = SC.skyWords(d), past = d === sun.today && d.best && d.best.to <= SC.manila(now).min;
-        return h('div', {}, h('p', { class: 'muted' }, name), h('div', { class: 'v' }, String(Math.round(d.kwh)), h('small', {}, 'kWh')), w.sun && h('p', {}, w.sun[0].toUpperCase() + w.sun.slice(1)), d === sun.today && d.left < d.kwh - 1 && h('p', { class: 'muted' }, `About ${Math.round(d.left)} kWh still to come`), w.best && !past && h('p', { class: 'muted' }, `Best for appliances: ${w.best}`)); };
-      suns.replaceChildren(...[!late && block('Today', sun.today), block('Tomorrow', sun.tomorrow)].filter(Boolean));
-      const f = SC.skyWords(sun.tomorrow).fill;
-      fills.textContent = f ? `${f} tomorrow.` : '';
+      const c = sun && live && st.model.curve(SC.manila(now).day);
+      cast.update(sun, { now, full: !!(c && c.soc && c.soc.some(v => v >= 98)) });
     }
 
     function drawChart(force) {

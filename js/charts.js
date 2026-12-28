@@ -207,6 +207,6 @@
       h('ul', { class: 'parts' }, parts.map(p => h('li', {}, h('i', { style: `background:var(${p.color})` }), h('span', {}, p.name), h('b', {}, fmt(p.value) + ' kWh')))));
   }
 
-  Object.assign(SC, { h, s, fmt, ticks, bars, lines, splitBar, hideTip });
+  Object.assign(SC, { h, s, fmt, ticks, bars, lines, splitBar, hideTip, showTip, interact });
   if (typeof module !== 'undefined') module.exports = SC;
 })(globalThis);
