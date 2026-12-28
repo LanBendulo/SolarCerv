@@ -212,13 +212,13 @@ button.danger { color: var(--bad); }
 .cmp-track { height: 14px; } .cmp-track i { display: block; height: 100%; min-width: 4px; border-radius: 7px; transition: width .7s; }
 .cmp-track .was { background: var(--base); } .cmp-track .now { background: var(--gridc); }
 
-/* ---------- night, history, records ---------- */
+/* ---------- day, history, records ---------- */
 .sky-night { --grid: #303c66; --base: #4a5788; }
 .huge small { font-size: .36em; font-weight: 400; color: var(--ink-2); letter-spacing: 0; margin-left: 6px; }
-.night > .say, .records > .say, main > .say { margin: 4px 0 14px; }
-.night-hero { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2.4fr); gap: 24px; margin-bottom: 14px; }
-.night-hero.sky-night { background: linear-gradient(#0f1631, #1d2850); } /* no stars: they would sit on the text and charts */
-.night-hero > div { min-width: 0; } .night-hero .legend { margin: 0 0 8px; }
+.day > .say, .records > .say, main > .say { margin: 4px 0 14px; }
+.day-hero { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2.4fr); gap: 24px; margin-bottom: 14px; }
+.day-hero { background: var(--sky); }
+.day-hero > div { min-width: 0; } .day-hero .legend { margin: 0 0 8px; }
 .verdict { font-size: 19px; font-weight: 600; margin: 6px 0; }
 .big-tiles.four { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 14px; }
 .big-tiles .words .v { font-size: 22px; line-height: 1.35; }
@@ -277,7 +277,7 @@ button.danger { color: var(--bad); }
   .gauge i, .a-fill, .fl-base, .night-bar i, .pay-bar i, .pay-sun, .cmp-track i, .switch, .switch::after { transition: none; }
 }
 @media (max-width: 860px) {
-  .home-grid, .save-grid, .set-grid, .night-hero, .rec-grid { grid-template-columns: minmax(0, 1fr); }
+  .home-grid, .save-grid, .set-grid, .day-hero, .rec-grid { grid-template-columns: minmax(0, 1fr); }
   .hero { grid-template-columns: minmax(0, 1fr); }
   .charts { grid-template-columns: minmax(0, 1fr); }
 }
@@ -296,7 +296,7 @@ button.danger { color: var(--bad); }
   .tabs { padding-inline: max(2px, env(safe-area-inset-left)) max(2px, env(safe-area-inset-right)); gap: 0; } .tabs a { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: 0; font-size: 12px; }
   .plain, .plain tbody th { font-size: 14px; } .plain th, .plain td { padding-inline: 4px; } .plain th:first-child { padding-left: 0; }
   .tiles .tile .v { font-size: 22px; }
-  .night .plain, .night .plain tbody th { font-size: 13px; } .night .plain td, .night .plain th { padding-inline: 3px; } .night .plain th:first-child { padding-left: 0; } .night .plain td:last-child, .night .plain tr:last-child td { white-space: normal; } .night .plain td:last-child { padding-right: 0; } .changes .plain tbody th { white-space: nowrap; } .plain tbody th i { margin-right: 6px; }
+  .day .plain, .day .plain tbody th { font-size: 13px; } .day .plain td, .day .plain th { padding-inline: 3px; } .day .plain th:first-child { padding-left: 0; } .day .plain td:last-child, .day .plain tr:last-child td { white-space: normal; } .day .plain td:last-child { padding-right: 0; } .changes .plain tbody th { white-space: nowrap; } .plain tbody th i { margin-right: 6px; }
   .tabs a[aria-current] { background: none; }
   .note.alert { grid-template-columns: auto minmax(0, 1fr); } .note.alert > button { grid-column: 2; justify-self: start; min-height: 40px; }
   .top { padding-block: 12px 6px; }

@@ -42,19 +42,29 @@ test('a month with only its own total is spread over its days, but not the month
 
 /* A day of readings every 5 minutes; load(min) and soc(min) say what they were. */
 const day = (load, soc, buy = () => 0) => { const min = [...Array(288)].map((_, i) => i * 5); return { min, kw: { load: min.map(load), buy: min.map(buy) }, soc: min.map(soc) }; };
-test('usual is the average of up to 7 full nights before, never the night itself', () => {
-  const at = n => new Date(Date.parse('2026-12-22') + n * 864e5).toISOString().slice(0, 10), curves = {};
-  for (let i = 0; i < 10; i++) curves[at(i)] = day(() => i + 1, m => (m < 720 ? 10 : m < 1200 + i * 10 ? 80 : 15), () => 0.5);
-  const m = SC.Model({ curves }), o = { since: '2026-12-22', low: 20 }, r = SC.compareNight(m, at(8), o);
-  assert.equal(r.nights, 7); // nights 1 to 7; night i is i+1 kW until midnight, then i+2
-  const mean = [1, 2, 3, 4, 5, 6, 7].reduce((a, i) => a + m.night(at(i)).load, 0) / 7;
-  near(r.load, mean); assert.ok(Math.abs(r.load - 12 * 5.5) < 0.5); assert.ok(Math.abs(r.bought - 6) < 1e-6);
-  assert.equal(r.lows, 7); assert.equal(r.low, 1240); // the middle one, night 4: 8:40 PM
-  assert.equal(SC.compareNight(m, at(0), o), null); assert.equal(SC.compareNight(m, at(1), { since: at(1), low: 20 }), null);
+const at = n => new Date(Date.parse('2026-12-22') + n * 864e5).toISOString().slice(0, 10);
+test('a day uses Sungrow\u2019s own total, and its average is over 24 hours, or over the hours so far today', () => {
+  const official = { [at(0)]: { load: 48, buy: 12 }, [at(1)]: { load: 10, buy: 1 } }, noon = { min: [...Array(145)].map((_, i) => i * 5), kw: { load: Array(145).fill(9) }, soc: null };
+  const m = SC.Model({ day: official, official, curves: { [at(0)]: day(() => 9, () => 50), [at(1)]: noon } }), o = { since: at(0), today: at(1) };
+  assert.deepEqual(SC.dayUse(m, at(0), o), { load: 48, bought: 12, hours: 24, avg: 2, complete: true });
+  const t = SC.dayUse(m, at(1), o); assert.equal(t.complete, false); assert.equal(t.hours, 12); near(t.avg, 10 / 12);
+  assert.equal(SC.dayUse(m, at(0), { since: at(1), today: at(2) }).complete, false); assert.equal(SC.dayUse(m, at(5), o), null); // before the system; no such day
 });
-test('a night that ends early is not part of usual', () => {
-  const full = day(() => 1, () => 50), cut = day(() => 9, () => 50), short = { min: cut.min.slice(0, 250), kw: { load: cut.kw.load.slice(0, 250), buy: cut.kw.buy.slice(0, 250) }, soc: cut.soc.slice(0, 250) };
-  const m = SC.Model({ curves: { '2026-12-22': full, '2026-12-23': full, '2026-12-25': short, '2026-12-27': full } });
-  assert.equal(m.night('2026-12-25').complete, false);
-  const r = SC.compareNight(m, '2026-12-27', { since: '2026-12-22', low: 20 }); assert.equal(r.nights, 1); near(r.load, 12); assert.equal(r.low, null);
+test('usual is the average of up to 7 full days before, never the day itself or today', () => {
+  const curves = {}, official = {};
+  for (let i = 0; i < 10; i++) { curves[at(i)] = day(() => 1, m => (m < 720 ? 80 : m < 1200 + i * 10 ? 60 : 15)); official[at(i)] = { load: 24 * (i + 1), buy: i }; }
+  const m = SC.Model({ day: official, official, curves }), o = { since: at(0), today: at(9), low: 20 }, r = SC.compareDay(m, at(8), o);
+  assert.equal(r.days, 7); near(r.load, 24 * 5); near(r.avg, 5); near(r.bought, 4); near(r.least, 15); // days 1 to 7
+  assert.equal(SC.compareDay(m, at(0), o), null); assert.equal(SC.compareDay(m, at(1), { ...o, since: at(1) }), null);
+});
+test('battery at the limit: every time in the day, but wobbling around it counts once', () => {
+  const low = (f, min) => { const c = day(() => 1, f); if (min) { const k = c.min.map((m, i) => i).filter(i => min(c.min[i])); c.min = k.map(i => c.min[i]); c.soc = k.map(i => c.soc[i]); c.kw = {}; } return SC.dayLow(SC.Model({ curves: { [at(0)]: c } }), at(0), 20); };
+  assert.deepEqual(low(m => (m < 70 ? 30 : m < 500 ? (m % 10 ? 21 : 20) : m < 1300 ? 90 : 19)).hits.map(x => x.min), [70, 1300]);
+  const b = low(m => (m < 400 ? 15 : 80)); assert.equal(b.hits.length, 0); assert.equal(b.below, true); assert.equal(b.from, 0); assert.equal(b.least, 15);
+  assert.equal(low(() => 50).hits.length, 0); assert.equal(low(() => 50).gap, null);
+  assert.deepEqual(low(() => 50, m => m < 300 || m > 600).gap, [295, 605]); assert.equal(low(m => (m < 400 ? 50 : 10), m => m < 300 || m > 600).hits[0].late, true);
+});
+test('a night that ends early is not a full night', () => {
+  const full = day(() => 1, () => 50), short = { min: full.min.slice(0, 250), kw: { load: full.kw.load.slice(0, 250) }, soc: full.soc.slice(0, 250) }, m = SC.Model({ curves: { [at(0)]: full, [at(1)]: full, [at(3)]: short } });
+  assert.equal(m.night(at(0)).complete, true); near(m.night(at(0)).load, 12); assert.equal(m.night(at(3)).complete, false);
 });

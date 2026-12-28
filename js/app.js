@@ -191,11 +191,11 @@
   const pickFile = () => $('file').click();
 
   /* ---------- tabs ---------- */
-  const TABS = ['home', 'night', 'history', 'savings', 'records', 'settings'];
+  const TABS = ['home', 'day', 'history', 'savings', 'records', 'settings'];
   const explain = (title, text) => openDialog(title, text.map(t => h('p', { class: 'intro' }, t)), [h('button', { class: 'primary', onclick: () => dlg.close() }, 'Close')]);
   const screen = SC.Home({ explain });
   let shown = null, setPage = null;
-  const tab = () => { const t = location.hash.slice(1); return TABS.includes(t) ? t : (helper && helper.connected) || demo || model.empty ? 'home' : 'history'; };
+  const tab = () => { const t = location.hash.slice(1).replace(/^night$/, 'day'); return TABS.includes(t) ? t : (helper && helper.connected) || demo || model.empty ? 'home' : 'history'; };
 
   function render() {
     try { show(); } catch (e) {
@@ -211,7 +211,7 @@
     $('site').textContent = demo ? 'Sample data' : (helper && helper.plant) || prefs.site || '';
     if (t === 'home') return renderHome();
     if (t === 'savings') return renderSavings();
-    if (t === 'night') return renderNight();
+    if (t === 'day') return renderDay();
     if (t === 'records') return renderRecords();
     if (t === 'settings') return renderSettings();
     renderHistory();
@@ -306,8 +306,8 @@
     page.update(figures);
   }
   const openDay = d => { view = { level: 'day', key: d }; location.hash = '#history'; };
-  const nightPage = SC.Night({ explain, short, name: d => name('day', d), lowText: l => lowText(l) });
-  const renderNight = () => showPage(nightPage, Object.assign(span(), { model, cash, rate: prefs.rate, low: prefs.low, now: demo ? demo.live.at : Date.now() }));
+  const dayPage = SC.Day({ explain, short, name: d => name('day', d) });
+  const renderDay = () => showPage(dayPage, Object.assign(span(), { model, cash, rate: prefs.rate, low: prefs.low }));
   const recordPage = SC.Records({ short, name: d => name('day', d), open: openDay });
   const renderRecords = () => showPage(recordPage, Object.assign(span(), { model }));
   const savePage = SC.Savings({ explain, settings, open: openDay });
@@ -502,7 +502,7 @@
   const clock = SC.clock, watts = SC.power;
   const lowText = l => (!l ? null : l.hit ? (l.late ? 'Before ' : '') + clock(l.min) : l.gap ? 'Not known yet' : l.below ? `Already below ${prefs.low}%` : l.until < 1800 ? 'Not yet' : `Stayed above ${prefs.low}%`);
 
-  /* The night that starts on this day. The Night screen has the rest. */
+  /* The night that starts on this day. */
   function nights(d) {
     const n = model.night(d), l = model.batteryLow(d, prefs.low);
     if (!model.curve(d)) return null;
@@ -617,7 +617,7 @@
   addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
   addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); depth = 0; $('drop').hidden = true; importFiles([...e.dataTransfer.files]); });
   let raf, width = innerWidth;
-  addEventListener('resize', () => { if (innerWidth === width) return; width = innerWidth; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { draws.forEach(f => f()); if (tab() === 'home') screen.redraw(); if (tab() === 'savings') savePage.redraw(); if (tab() === 'night') nightPage.redraw(); }); });
+  addEventListener('resize', () => { if (innerWidth === width) return; width = innerWidth; cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { draws.forEach(f => f()); if (tab() === 'home') screen.redraw(); if (tab() === 'savings') savePage.redraw(); if (tab() === 'day') dayPage.redraw(); }); });
 
   /* While past days are still arriving, look more often. */
   async function quick() {

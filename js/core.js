@@ -405,14 +405,38 @@
     return { days: days.length, solar: top('pv', -1), home: top('load', -1), grid: top('buy', 1) };
   }
 
-  /* The average of the full nights before this one (up to 7). Null when there are none. */
-  function compareNight(model, key, o) {
-    const past = model.keys('day').filter(d => d >= o.since && d < key).map(d => [d, model.night(d)]).filter(x => x[1] && x[1].complete).slice(-7);
+  /* One day, 12 AM to 12 AM. The kWh are Sungrow's own daily totals where it gives them, not a sum of readings.
+     o: {since, today}. complete: a whole day, over, with the system in. hours: what the average is taken over. */
+  function dayUse(model, key, o) {
+    const r = model.get('day', key), c = model.curve(key);
+    if (!r || r.load == null) return null;
+    const complete = key >= o.since && key < o.today && model.settled(key);
+    let mins = 0;
+    if (c) c.min.forEach((m, i) => { const gap = m - (i ? c.min[i - 1] : 0); if (gap <= 30) mins += gap; });
+    const hours = complete ? 24 : mins / 60;
+    return { load: r.load, bought: r.buy == null ? null : r.buy, hours, avg: hours ? r.load / hours : null, complete };
+  }
+  /* Every time the battery fell to `level` % on this day. It counts again only after charging well above it. */
+  function dayLow(model, key, level) {
+    const c = model.curve(key), p = c && c.soc ? c.min.map((m, i) => ({ m, soc: c.soc[i] })).filter(x => x.soc != null) : [];
+    if (!p.length) return null;
+    const hits = [];
+    let above = p[0].soc > level, gap = null, holes = p[0].m > 30;
+    for (let i = 1; i < p.length; i++) {
+      const hole = p[i].m - p[i - 1].m > 30; // readings missing: it may have dropped in between
+      if (hole) holes = true;
+      if (above && p[i].soc <= level) { hits.push({ min: p[i].m, late: hole }); above = false; } else if (hole && above && !gap) gap = [p[i - 1].m, p[i].m];
+      if (p[i].soc >= level + 5) above = true;
+    }
+    return { hits, gap: hits.length ? null : gap, below: p[0].soc <= level, from: p[0].m, least: Math.min(...p.map(x => x.soc)), holes };
+  }
+  /* The average of the full days before this one (up to 7). Null when there are none. */
+  function compareDay(model, key, o) {
+    const past = model.keys('day').filter(d => d >= o.since && d < key).map(d => [d, dayUse(model, d, o)]).filter(x => x[1] && x[1].complete).slice(-7);
     if (!past.length) return null;
     const mean = f => { const v = past.map(x => x[1][f]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-    const at = d => { const l = model.batteryLow(d, o.low); return l && l.hit && !l.late ? l.min + (l.key === d ? 0 : 1440) : null; }; // minutes from midnight of the first day
-    const times = past.map(x => at(x[0])).filter(x => x != null).sort((a, b) => a - b), mid = times.length >> 1;
-    return { nights: past.length, load: mean('load'), avg: mean('avg'), bought: mean('bought'), lows: times.length, low: times.length ? Math.round((times.length % 2 ? times[mid] : (times[mid - 1] + times[mid]) / 2) / 5) * 5 : null };
+    const least = past.map(x => dayLow(model, x[0], o.low)).filter(l => l && !l.holes).map(l => l.least);
+    return { days: past.length, load: mean('load'), avg: mean('avg'), bought: mean('bought'), least: least.length ? least.reduce((a, b) => a + b, 0) / least.length : null };
   }
 
   /* Money saved since the system went in. o: {since, today, rate, credit, cost, bill}; days are YYYY-MM-DD.
@@ -443,6 +467,6 @@
     return { total, days, list, fullDays, perDay, payback, date, month, monthDays, today: t ? t.saved : null, missing: Math.max(0, span - days - (t ? 0 : 1)), spentFull, before: o.bill > 0 ? o.bill * 12 / 365 : null, after: fullDays ? spentFull / fullDays : null };
   }
 
-  Object.assign(SC, { before, perDay, records, compareNight, savings, FIELDS, LEVELS, num, classify, parseTime, parseTable, readFile, integrate, Model, split, money, sum });
+  Object.assign(SC, { before, perDay, records, dayUse, dayLow, compareDay, savings, FIELDS, LEVELS, num, classify, parseTime, parseTable, readFile, integrate, Model, split, money, sum });
   if (typeof module !== 'undefined') module.exports = SC;
 })(globalThis);

@@ -2,7 +2,7 @@
 
 Dashboard for a Sungrow home solar system.
 
-Tabs: **Home** (what is happening now), **Night** (6 PM to 6 AM, next to earlier nights), **History** (year, month, day, next to the period before), **Savings** (saved so far, payback), **Records** (best solar day, highest home use, lowest grid use) and **Settings** (rates, system, theme, connection, report import).
+Tabs: **Home** (what is happening now), **Day** (12 AM to 12 AM, next to earlier days), **History** (year, month, day, next to the period before), **Savings** (saved so far, payback), **Records** (best solar day, highest home use, lowest grid use) and **Settings** (rates, system, theme, connection, report import).
 
 ## Home figures
 
@@ -56,8 +56,8 @@ Imports `.xlsx`, `.xls` and `.csv`. Data is kept in this browser only (IndexedDB
 
 - Davao Light cost = kWh bought x price per kWh (13.48 by default, change it in Settings).
 - Records and comparisons use full days only: not today, and not before the first full day with solar. Months and years are compared per day.
-- "Usual" on the Night tab is the average of up to 7 full nights before the one shown. A full night has at least 11.5 of 12 hours of readings.
-- Night = 6 PM to 6 AM the next morning, so it needs the daily report for both dates.
+- "Usual" on the Day tab is the average of up to 7 full days before the one shown, from Sungrow's own daily totals.
+- Night figures are in History when a day is open. Night = 6 PM to 6 AM the next morning, so it needs the daily report for both dates.
 - Battery time = first drop to 20% between noon and the next noon.
 
-Code: `helper/` fetches from Sungrow, `js/source.js` is the only place the page gets live figures from, `js/core.js` reads files and does the period sums, `js/flow.js` does the live sums, `js/picture.js` and `js/charts.js` draw, `js/alerts.js` decides what needs attention, `js/home.js`, `js/night.js`, `js/savings.js`, `js/records.js` and `js/settings.js` are those tabs, `icons/` and `manifest.webmanifest` are for adding it to a home screen, `js/app.js` is the rest. `helper/collector.js` decides what to fetch and is used by the helper and the online version, `api/` and `online/` are the online version. Tests: `node --test`.
+Code: `helper/` fetches from Sungrow, `js/source.js` is the only place the page gets live figures from, `js/core.js` reads files and does the period sums, `js/flow.js` does the live sums, `js/picture.js` and `js/charts.js` draw, `js/alerts.js` decides what needs attention, `js/home.js`, `js/day.js`, `js/savings.js`, `js/records.js` and `js/settings.js` are those tabs, `icons/` and `manifest.webmanifest` are for adding it to a home screen, `js/app.js` is the rest. `helper/collector.js` decides what to fetch and is used by the helper and the online version, `api/` and `online/` are the online version. Tests: `node --test`.
