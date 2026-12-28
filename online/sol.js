@@ -1,7 +1,7 @@
 /* Sol's typed questions. The figures are worked out here, by the same code as the screens, and given to the AI with the
    question. The AI only puts them into words: it has no way to change anything, at Sungrow or in the app. */
 'use strict';
-for (const f of [() => require('../js/core'), () => require('../js/flow'), () => require('../js/alerts'), () => require('../js/facts')]) f();
+for (const f of [() => require('../js/core'), () => require('../js/flow'), () => require('../js/alerts'), () => require('../js/bills'), () => require('../js/sky'), () => require('../js/facts')]) f();
 const SC = globalThis.SC;
 
 /* Google Gemini, free plan. Free models are often busy for a moment and each has its own free limit, so when one is used up,
@@ -24,12 +24,12 @@ Figures
 - Use add_up for any total, average or cost over more than one day, or for certain hours, unless FIGURES already gives that exact number. Do not add up rows yourself.
 - Say "so far" for today and for the current month. Say when something is an estimate, or when days are missing.
 - If the live reading is marked old, say how old it is, and do not describe it as what is happening now.
-- costPesos is grid power bought times the rate. savedPesos is home use not bought from the grid times the rate. Neither includes fixed charges on the real bill.
+- costPesos is grid power bought times the rate of that day. Rates can differ between months, because the family enters their real bills. savedPesos is home use not bought from the grid times the rate. Neither includes fixed charges on the real bill.
 - A cell with "-" means there is no figure. It does not mean zero.
 
 What you know and do not know
 - You may explain how solar, batteries, net metering and saving power work in general. Make clear what is general knowledge and what comes from their figures.
-- You have no weather forecast, no figures per appliance and no news of power cuts. Say so when asked. You may still say which hours used the most.
+- solarForecast, when it is there, is an estimate from a weather forecast for today and tomorrow. You know nothing about the days after, rain hours or storms. You have no figures per appliance and no news of power cuts. Say so when asked. You may still say which hours used the most.
 - You can only read. You cannot change the inverter, the battery or any setting. Settings such as the rate are changed by hand in the Settings tab. What the system cost and the bill before solar are not given to you: they are in the Settings tab.
 - For a possible fault, a burning smell, heat or anything electrical and unsafe, tell them to keep away from the equipment and call their installer.
 - For questions that have nothing to do with the home, power or the app, say kindly that you only know about the house's solar.`;
@@ -52,8 +52,9 @@ function modelOf(data) {
   for (const d of Object.keys(data.curves)) { const c = data.curves[d], total = {}; for (const f of Object.keys(c.kw)) total[f] = SC.integrate(c.min, c.kw[f]); curves[d] = { ...c, total }; }
   return SC.Model({ day: data.day, curves, official: data.day });
 }
-function figures({ data, live, now, home, settings: s }) {
-  return { ...settings(s, home), now, model: modelOf(data), live: live && { lines: null, ...live, at: SC.readingTime(live.day, live.min) } };
+function figures({ data, live, now, home, book, sky, settings: s }) {
+  const own = settings(s, home), k = book || { bills: [], budget: null };
+  return { ...own, rateOf: SC.rateOf(own.rate, k.bills), budget: k.budget, sky, now, model: modelOf(data), live: live && { lines: null, ...live, at: SC.readingTime(live.day, live.min) } };
 }
 const said = (type, text) => ({ type, content: [{ type: 'text', text }] });
 /* The talk so far, as the page kept it. It has to start with the family and take turns. */

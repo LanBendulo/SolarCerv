@@ -3,7 +3,8 @@
   'use strict';
   const SC = root.SC = root.SC || {};
   const { h } = SC;
-  const KINDS = [['battery', 'Battery at your limit', low => `When it comes down to ${low}%`], ['old', 'Readings stop', () => 'After 45 minutes without a new one, and again when they are back'], ['solar', 'Solar is unusually low', () => 'Checked once a day, around 2:30 PM']];
+  const KINDS = [['battery', 'Battery at your limit', low => `When it comes down to ${low}%`], ['old', 'Readings stop', () => 'After 45 minutes without a new one, and again when they are back'], ['solar', 'Solar is unusually low', () => 'Checked once a day, around 2:30 PM'],
+    ['budget', 'Grid budget', () => 'When you may go over the budget set in Savings, and when you do'], ['month', 'Monthly summary', () => 'What you saved, on the 1st of each month'], ['sky', 'Tomorrow’s sun', () => 'Every evening, around 8:30 PM']], USUAL = KINDS.map(k => k[0]).filter(k => k !== 'sky');
   const WEEK = 7 * 864e5, bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
   /* ctx: {call(url, body), key(), low(), online(), here, installed(), install(), read(), write(v)}. read/write: what this device chose. */
@@ -11,7 +12,7 @@
     const able = 'serviceWorker' in navigator && 'PushManager' in root && 'Notification' in root;
     const said = h('p', { class: 'muted' }), err = h('p', { class: 'form-err', role: 'alert' }), main = h('button', {}), test = h('button', { onclick: tryIt }, 'Send a test');
     let on = false, busy = false;
-    const chosen = () => { const w = ctx.read(); return w && Array.isArray(w.wants) ? w.wants : KINDS.map(k => k[0]); };
+    const chosen = () => { const w = ctx.read(); return w && Array.isArray(w.wants) ? w.wants : USUAL; };
     const rows = KINDS.map(([id, name, hint]) => {
       const box = h('input', { type: 'checkbox', role: 'switch', class: 'switch', id: 'push-' + id }), sub = h('p', { class: 'muted' });
       box.addEventListener('change', () => { ctx.write({ ...ctx.read(), wants: KINDS.map(k => k[0]).filter(k => (k === id ? box.checked : chosen().includes(k))) }); save(); });

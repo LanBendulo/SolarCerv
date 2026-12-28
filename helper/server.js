@@ -5,6 +5,7 @@ const http = require('node:http'), fs = require('node:fs'), path = require('node
 const { Client } = require('./isolarcloud');
 const { Collector, LIVE_MS, dayOf } = require('./collector');
 const { balance, clock } = require('../js/flow');
+const { editBook } = require('../js/bills');
 
 const ROOT = path.join(__dirname, '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
@@ -23,6 +24,7 @@ function createHelper(opt = {}) {
 
   let conf = load('settings.json', null);        // app key, secret, account, password, token, plant
   let online = load('online.json', null);        // {url, key, sent}: the online version, once it looks after the access pass
+  let shared = load('shared.json', { book: { bills: [], budget: null }, sky: null }), sharedAt = 0; // real bills, the budget and the forecast. The online version keeps them once there is one
   const home = load('home.json', null);          // install date, price and so on: starting values for Settings
   let client = null, timer = null, running = null;
   const st = { state: conf ? 'starting' : 'off', error: null, connectError: null, updated: null, progress: null };
@@ -59,6 +61,18 @@ function createHelper(opt = {}) {
     } catch (e) { throw new Error('Could not reach the online version of SolarCerv, which this needs. Check the internet connection.'); }
     if (!r.ok) throw Object.assign(new Error(j.error || 'The online version refused the request.'), { fatal: !!j.gone });
     return j;
+  }
+  /* Asked only while the page is open here, and every 10 minutes at most. */
+  function refreshShared() {
+    if (!online || !online.sent || now() - sharedAt < 6e5) return;
+    sharedAt = now(); askOnline({}, '/api/home').then(keepShared).catch(e => log(e.message));
+  }
+  function keepShared(v) { if (v && v.book) { shared = { book: v.book, sky: v.sky || null }; save('shared.json', shared); } return shared; }
+  async function changeShared(b) {
+    if (online && online.sent) return keepShared(await askOnline(b, '/api/home'));
+    const r = editBook(shared.book, b, dayOf(now()), crypto.randomBytes(6).toString('hex'));
+    if (r.error) throw new Error(r.error);
+    return keepShared({ ...shared, book: r.book });
   }
   async function handOver() {
     if (!online || online.sent || !conf || conf.mode !== 'oauth' || !conf.plant) return;
@@ -144,7 +158,7 @@ function createHelper(opt = {}) {
     st.state = 'off'; st.error = null; box.touch();
   }
 
-  const status = () => ({ version: box.version(), ...st, connected: !!conf, mode: conf ? conf.mode : null, reconnect: conf && conf.mode === 'oauth' ? (conf.appId ? 'ready' : 'needs-url') : null, redirect: redirect(), plant: conf && conf.plant ? conf.plant.name : null, live: box.live, home });
+  const status = () => ({ version: box.version(), ...st, connected: !!conf, mode: conf ? conf.mode : null, reconnect: conf && conf.mode === 'oauth' ? (conf.appId ? 'ready' : 'needs-url') : null, redirect: redirect(), plant: conf && conf.plant ? conf.plant.name : null, live: box.live, home, ...shared });
   const data = after => box.data(after);
 
   /* ---------- web server, for this computer only ---------- */
@@ -165,7 +179,8 @@ function createHelper(opt = {}) {
             if (!online || !online.sent) throw new Error('Typed questions need the online version of SolarCerv. The buttons work here.');
             const { question, past, settings } = JSON.parse(raw || '{}');
             return send(200, { answer: (await askOnline({ question, past, settings }, '/api/ask', 120000)).answer });
-          } else if (url === '/api/disconnect') await disconnect();
+          } else if (url === '/api/home') return send(200, await changeShared(JSON.parse(raw || '{}')));
+          else if (url === '/api/disconnect') await disconnect();
           else return send(404, { error: 'Not found.' });
           return send(200, status());
         } catch (e) { return send(400, { error: e.message }); }
@@ -177,7 +192,7 @@ function createHelper(opt = {}) {
         res.writeHead(302, { Location: to, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
         return res.end();
       }
-      if (url === '/api/status') return send(200, status());
+      if (url === '/api/status') { refreshShared(); return send(200, status()); }
       if (url === '/api/data') return send(200, data(new URL(req.url, 'http://localhost').searchParams.get('after')));
       const rel = url === '/' ? 'index.html' : url.slice(1);
       if (!/^(index\.html|sw\.js|manifest\.webmanifest|(css|js|vendor)\/[\w.-]+\.(css|js)|icons\/[\w-]+\.(png|svg))$/.test(rel)) return send(404, 'Not found', 'text/plain');

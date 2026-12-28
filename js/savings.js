@@ -7,11 +7,13 @@
   const nice = d => `${+d.slice(8)} ${MONTHS[+d.slice(5, 7) - 1].slice(0, 3)} ${d.slice(0, 4)}`;
   const plural = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
 
-  /* ctx: {explain, settings(), open(day)} */
+  /* ctx: {explain, settings(), open(day), share(month), book: the cards for the budget and the real bills} */
   SC.Savings = function (ctx) {
     let st = null, x = null, b = null;
     const how = (title, ...text) => h('button', { class: 'link how', onclick: () => ctx.explain(title, text.map(t => (typeof t === 'function' ? t() : t)).filter(Boolean)) }, 'How is this calculated?');
-    const rule = () => `Each day: (home use − bought from the grid) × ${st.cash(st.rate)}, never below zero.${st.credit ? ` Net metering is on, so power sent back adds ${st.cash(st.credit)} per kWh.` : ' Power sent back to the grid is not counted, because net metering is off.'}`;
+    /* The rate in words: bills can bring a different one for some days. */
+    const price = () => (st.book && st.book.bills.length ? 'the rate of that day' : st.cash(st.rate));
+    const rule = () => `Each day: (home use − bought from the grid) × ${price()}, never below zero.${st.credit ? ` Net metering is on, so power sent back adds ${st.cash(st.credit)} per kWh.` : ' Power sent back to the grid is not counted, because net metering is off.'}`;
 
     const total = h('div', { class: 'huge' }), since = h('p', { class: 'muted' });
     const fill = h('i', {}), sun = s('svg', { viewBox: '0 0 24 24', class: 'pay-sun', 'aria-hidden': 'true' });
@@ -31,25 +33,25 @@
     const bill = h('section', { class: 'card compare' }, h('div', { class: 'row' }, h('h2', {}, 'Your Davao Light cost per day'), h('span', { class: 'tag' }, 'Estimate')), verdict, was.el, now.el,
       how('Your Davao Light cost per day', () => `Before solar: ${st.cash(st.bill)} a month × 12 ÷ 365 = ${st.cash(x.before)} a day.`, () => `With solar: ${st.cash(x.spentFull)} of grid power over ${plural(x.fullDays, 'full day')} = ${st.cash(x.after)} a day.`, 'It only counts energy at your rate. Fixed charges on the bill are not included, and today is left out because it is not over yet.'));
     const no = row('was', 'Without solar'), yes = row('now', 'With solar'), when = h('p', { class: 'muted' }), less = h('div', { class: 'answer' }), fullBox = h('div', { class: 'full-month' }), monthBox = h('div', {});
-    const monthly = h('section', { class: 'card compare monthly' }, h('h2', {}, 'Your Davao Light bill'), when, less, no.el, yes.el, fullBox, monthBox,
-      how('Your Davao Light bill', () => `Without solar: all the power your home used × ${st.cash(st.rate)}.`, () => `With solar: only the power you bought from the grid × ${st.cash(st.rate)}${st.credit ? `, minus ${st.cash(st.credit)} for each kWh sent back` : ''}.`,
+    const monthly = h('section', { class: 'card compare monthly' }, h('div', { class: 'row' }, h('h2', {}, 'Your Davao Light bill'), h('button', { onclick: () => ctx.share() }, 'Share a month')), when, less, no.el, yes.el, fullBox, monthBox,
+      how('Your Davao Light bill', () => `Without solar: all the power your home used × ${price()}.`, () => `With solar: only the power you bought from the grid × ${price()}${st.credit ? `, minus ${st.cash(st.credit)} for each kWh sent back` : ''}.`,
         () => (b.usual ? `A full month: your average over the last ${plural(b.usual.days, 'full day')}, for a month of 30.4 days. Weather and aircon use will move it.` : 'A full-month estimate shows after 3 full days of figures.'),
         'Without solar assumes you would have used the same amount of power. Your real bill also has its own meter-reading dates and may have fixed charges, so it will not match exactly.'));
     const chartBox = h('div', {}), chartHead = h('h2', {}, 'Saved each day');
     const chart = h('section', { class: 'card' }, h('div', { class: 'chart-head' }, chartHead, h('p', {}, 'Tap a bar to open that day')), chartBox);
-    const body = h('div', {}, h('div', { class: 'save-grid' }, payback, h('div', { class: 'home-side' }, h('div', { class: 'big-tiles' }, today.el, month.el), bill)), monthly, chart);
+    const body = h('div', {}, h('div', { class: 'save-grid' }, payback, h('div', { class: 'home-side' }, h('div', { class: 'big-tiles' }, today.el, month.el), bill)), monthly, ctx.book.el, chart);
     const empty = h('section', { class: 'card empty' });
     const el = h('div', { class: 'savings' }, h('h2', { class: 'say' }, 'Savings'), empty, body);
 
     const pct = v => (v > 0 && v < 0.001 ? 'under 0.1%' : (v * 100).toFixed(v < 0.1 ? 1 : 0) + '%');
-    /* s: {model, rate, credit, cost, bill, since, today, live, cash, currency} */
+    /* s: {model, rate, rateOf, book, credit, cost, bill, since, today, live, cash, currency} */
     function update(o) {
       st = o; x = SC.savings(o.model, o);
-      const none = !x || !x.days;
+      const none = !x || !x.days, rate = SC.rateOn(o, o.today);
       empty.hidden = !none; body.hidden = none;
       if (none) {
-        empty.replaceChildren(h('h2', {}, !o.rate ? 'Set your electric rate first' : 'No daily figures yet'),
-          h('p', {}, !o.rate ? 'Savings are worked out from your Davao Light price per kWh.' : 'Savings need daily totals for home use and grid power. They come with live data, or from a Monthly report.'),
+        empty.replaceChildren(h('h2', {}, !rate ? 'Set your electric rate first' : 'No daily figures yet'),
+          h('p', {}, !rate ? 'Savings are worked out from your Davao Light price per kWh.' : 'Savings need daily totals for home use and grid power. They come with live data, or from a Monthly report.'),
           h('div', { class: 'actions' }, h('button', { class: 'primary', onclick: ctx.settings }, 'Open Settings')));
         return;
       }
@@ -74,7 +76,7 @@
         was.v.textContent = o.cash(x.before); now.v.textContent = o.cash(x.after);
         was.i.style.width = x.before / top * 100 + '%'; now.i.style.width = x.after / top * 100 + '%';
       }
-      drawBills(); drawChart();
+      drawBills(); ctx.book.update(o); drawChart();
     }
     const round = v => st.cash(Math.round(v)).replace(/\.00$/, '');
     function drawBills() {

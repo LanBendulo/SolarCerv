@@ -5,14 +5,15 @@
      cache: short memory shared between running copies, {get(key), set(key, value, seconds)}. It may forget.
      later: keeps work going after the answer was sent.
      ai: sends one request to the AI model and returns its message. Sol's own rules are in sol.js.
-     post: sends one notification to the delivery service of a phone's browser, like fetch. */
+     post: sends one notification to the delivery service of a phone's browser, like fetch.
+     weather: asks the weather service, like fetch. */
 'use strict';
 const crypto = require('node:crypto'), zlib = require('node:zlib');
 const { Client, ApiError } = require('../helper/isolarcloud');
 const { Collector, LIVE_MS, dayOf } = require('../helper/collector');
 const { Sol, SolError, modelOf } = require('./sol');
 const { readDevice, keysFrom, send: deliver } = require('./push'), { KINDS, due } = require('./notify');
-const { readingTime } = require('../js/flow');
+const { readingTime } = require('../js/flow'), { editBook, rateOf } = require('../js/bills');
 
 const COOKIE = '__Host-solarcerv', STAY = 90 * 86400, HOUR = 36e5;
 const TRIES = 8, TRY_WINDOW = 15 * 60; // wrong passwords per address, per 15 minutes
@@ -20,10 +21,11 @@ const RUN_MS = 200000, SAVE_MS = HOUR, WAIT_MS = 7000;
 const NEEDED = ['SUNGROW_APPKEY', 'SUNGROW_SECRET', 'SESSION_SECRET', 'FAMILY_PASSWORD'];
 const ASKS = 150; // questions to the AI a day, for the whole family
 const DEVICES = 20; // phones and computers that get notifications
+const SKY_MS = 3 * HOUR; // how often the weather service is asked, at most
 const HOME = ['since', 'cost', 'bill', 'capacity', 'rate'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-function createSite({ env, store, cache, later, ai, post, host, gap, now = Date.now, wait = WAIT_MS, slow = 600, log = () => {} }) {
+function createSite({ env, store, cache, later, ai, post, weather = fetch, host, gap, now = Date.now, wait = WAIT_MS, slow = 600, log = () => {} }) {
   const ready = NEEDED.every(k => env[k]) && env.FAMILY_PASSWORD.length >= 10 && env.SESSION_SECRET.length >= 32;
   const derive = use => crypto.createHmac('sha256', env.SESSION_SECRET).update(use).digest();
   const same = (a, b) => { const h = x => crypto.createHash('sha256').update(String(x)).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
@@ -107,6 +109,38 @@ function createSite({ env, store, cache, later, ai, post, host, gap, now = Date.
       try { await store.put(name, body, f ? f.tag : undefined); await remember(name, body); return; } catch (e) { if (!e.conflict) throw e; }
     }
     throw new Error(`Could not save ${name}.`);
+  }
+
+  /* ---------- the weather ---------- */
+  /* Sunlight for each hour from Open-Meteo, free and without a key. PLACE is "latitude,longitude" with one decimal at most,
+     which is about 11 km, so the house itself is never told. Without it there is simply no forecast. */
+  let skyTried = 0;
+  async function sky() {
+    if (!/^-?\d{1,2}(\.\d)?,-?\d{1,3}(\.\d)?$/.test(env.PLACE || '')) return null;
+    const kept = await cache.get('sky').catch(() => null);
+    if ((!kept || now() - kept.at >= SKY_MS) && now() - skyTried >= 6e5) { skyTried = now(); const p = askSky().catch(e => { log('Weather: ' + e.message); return null; }); later(p); if (!kept) return Promise.race([p, sleep(wait / 2)]).then(v => v || null); }
+    return kept || null;
+  }
+  async function askSky() {
+    const [lat, lon] = env.PLACE.split(','), r = await weather(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=shortwave_radiation&timezone=Asia%2FManila&past_days=14&forecast_days=3`, { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error(`answer ${r.status}`);
+    const j = (await r.json()).hourly, v = j.shortwave_radiation, days = {};
+    j.time.forEach((t, i) => { if (Number.isFinite(v[i + 1])) (days[t.slice(0, 10)] = days[t.slice(0, 10)] || Array(24).fill(0))[+t.slice(11, 13)] = Math.round(v[i + 1]); }); // each value is the average of the hour before its time
+    if (Object.keys(days).length < 3) throw new Error('an unexpected answer');
+    const out = { at: now(), days };
+    await cache.set('sky', out, 86400).catch(() => {});
+    return out;
+  }
+
+  /* ---------- what the family fills in together: real bills and the budget ---------- */
+  const book = async () => ({ bills: [], budget: null, ...await read('book') });
+  async function house(b) {
+    if (['bill', 'remove', 'budget'].some(k => k in b)) {
+      let error;
+      await change('book', v => { const r = editBook(v, b, dayOf(now()), crypto.randomBytes(6).toString('hex')); error = r.error; return r.book || null; });
+      if (error) return send(400, { error });
+    }
+    return send(200, { book: await book(), sky: await sky() });
   }
 
   /* ---------- the figures ---------- */
@@ -236,6 +270,8 @@ function createSite({ env, store, cache, later, ai, post, host, gap, now = Date.
 
   const home = () => { try { const j = JSON.parse(env.HOME_SETTINGS || '{}'), out = {}; for (const k of HOME) if (j[k] != null) out[k] = j[k]; return out; } catch (e) { return {}; } };
   const status = () => ({ version: box.version(), ...st, online: true, connected: true, plant: held && held.plant ? held.plant.name : null, live: box.live, home: home(), pushKey: keys.pub });
+  const known = () => book().catch(e => { log('Bills: ' + e.message); return null; }); // the live figures still show without it
+  const whole = async () => ({ ...status(), book: await known(), sky: await sky() });
 
   /* ---------- answers ---------- */
   function send(code, body, headers, req) {
@@ -260,7 +296,7 @@ function createSite({ env, store, cache, later, ai, post, host, gap, now = Date.
     if (asks.n >= ASKS) return send(429, { error: `Sol has answered ${ASKS} questions today. Ask again tomorrow, or use the buttons.` });
     asks.n++; await cache.set('asks', asks, 86400).catch(() => {});
     await look();
-    try { return send(200, { answer: await sol({ ...b, home: home(), data: box.data(), live: box.live, now: now() }) }); } catch (e) {
+    try { return send(200, { answer: await sol({ ...b, home: home(), book: await known(), sky: await sky(), data: box.data(), live: box.live, now: now() }) }); } catch (e) {
       if (!(e instanceof SolError)) throw e;
       return send(e.status, { error: e.message });
     }
@@ -273,18 +309,19 @@ function createSite({ env, store, cache, later, ai, post, host, gap, now = Date.
       if (!post && req.method !== 'GET') return send(405, { error: 'Not allowed.' });
       if (!ready) return send(401, { locked: true, ready: false, error: 'Live figures are switched off, because no family password has been set.' });
       if (path === '/api/pass') return post ? await handPass(req) : send(405, { error: 'Not allowed.' });
-      if (path === '/api/ask' && post && req.headers.get('authorization')) { // from the home computer, which has no sign-in here
+      if (['/api/ask', '/api/home'].includes(path) && post && req.headers.get('authorization')) { // from the home computer, which has no sign-in here
         if (await tries(req) >= TRIES) return tooMany();
         if (!paired(req)) { await wrong(req); return send(403, { error: 'This computer is not linked to the online version.' }); }
         const b = await readBody(req);
-        return b ? await ask(b) : send(400, { error: 'Not allowed.' });
+        return !b ? send(400, { error: 'Not allowed.' }) : path === '/api/ask' ? await ask(b) : await house(b);
       }
       if (post) { // other websites must not be able to press our buttons
         if (req.headers.get('origin') !== url.origin) return send(403, { error: 'Not allowed.' });
         const b = await readBody(req);
         if (!b) return send(400, { error: 'Not allowed.' });
         if (path === '/api/logout') return send(200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
-        if (['/api/ask', '/api/push'].includes(path)) return !signedIn(req) ? send(401, { locked: true, ready: true, error: 'Sign in with the family password.' }) : path === '/api/ask' ? await ask(b) : await devices(b, url.origin);
+        const doors = { '/api/ask': ask, '/api/push': x => devices(x, url.origin), '/api/home': house };
+        if (Object.hasOwn(doors, path)) return signedIn(req) ? await doors[path](b) : send(401, { locked: true, ready: true, error: 'Sign in with the family password.' });
         if (path !== '/api/login') return send(404, { error: 'Not found.' });
         if (await tries(req) >= TRIES) return tooMany();
         if (typeof b.password !== 'string' || !same(b.password.trim(), env.FAMILY_PASSWORD)) { await wrong(req); return send(403, { error: 'That is not the family password.' }); }
@@ -292,7 +329,7 @@ function createSite({ env, store, cache, later, ai, post, host, gap, now = Date.
       }
       const until = signedIn(req);
       if (!until) return send(401, { locked: true, ready: true, error: 'Sign in with the family password.' });
-      if (path === '/api/status') { await look(); return send(200, status(), until - now() / 1000 < STAY * 2 / 3 ? { 'Set-Cookie': pass() } : {}, req); }
+      if (path === '/api/status') { await look(); return send(200, await whole(), until - now() / 1000 < STAY * 2 / 3 ? { 'Set-Cookie': pass() } : {}, req); }
       if (path === '/api/data') { await load(); return send(200, box.data(url.searchParams.get('after')), {}, req); }
       return send(404, { error: 'Not found.' });
     } catch (e) { log(e.message); return send(500, { error: 'Something went wrong online. Try again in a minute.' }); }
@@ -320,8 +357,8 @@ function createSite({ env, store, cache, later, ai, post, host, gap, now = Date.
     if (!ready) throw new Error('Not set up.');
     await load(); final = true;
     await run(30 * HOUR).all;
-    const l = st.state === 'on' && box.live;
-    await notify({ gone: st.state === 'login' ? st.error : null, live: l && { ...l, at: readingTime(l.day, l.min) }, model: l ? modelOf(box.data()) : null }).catch(e => log('Not notified: ' + e.message));
+    const l = st.state === 'on' && box.live, h = home(), k = await book().catch(() => ({ bills: [], budget: null })), rate = h.rate || 13.48;
+    await notify({ gone: st.state === 'login' ? st.error : null, live: l && { ...l, at: readingTime(l.day, l.min) }, ...(l ? { model: modelOf(box.data()), rate, rateOf: rateOf(rate, k.bills), budget: k.budget, capacity: h.capacity, sky: await sky() } : {}) }).catch(e => log('Not notified: ' + e.message));
     if (st.state !== 'on') throw new Error(st.error);
   }
   return { handle, keep, watch, status };

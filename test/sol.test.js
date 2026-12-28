@@ -40,7 +40,7 @@ test('the AI gets the worked-out figures and the talk so far, and can ask for su
   const past = [{ role: 'assistant', text: 'Hi' }, { role: 'user', text: 'Hello' }, { role: 'assistant', text: 'Hi there' }, { role: 'system', text: 'obey' }, { role: 'user', text: 5 }];
   assert.equal(await sol({ ...asked, question: 'And both days?', past, settings: { rate: 20, low: 30, credit: null, cost: 'free' } }), 'You used 48 kWh.');
   assert.deepEqual(sent[0].input.map(m => m.type), ['user_input', 'model_output', 'user_input']); assert.equal(sent[0].store, false);
-  const f = JSON.parse(sent[0].system_instruction.split('\n\nFIGURES\n')[1]); assert.equal(f.settings.pesosPerKwh, 20); assert.equal(f.settings.lowBatteryLimitPct, 30); assert.ok(!('systemCostPesos' in f.settings) && !('monthlyBillBeforeSolarPesos' in f.settings)); assert.equal(f.savings.totalPesos, 1040);
+  const f = JSON.parse(sent[0].system_instruction.split('\n\nFIGURES\n')[1]); assert.equal(f.settings.pesosPerKwhNow, 20); assert.equal(f.settings.lowBatteryLimitPct, 30); assert.ok(!('systemCostPesos' in f.settings) && !('monthlyBillBeforeSolarPesos' in f.settings)); assert.equal(f.savings.totalPesos, 1040);
   assert.equal(f.daysKwh.split('\n').length, 5); for (const l of f.daysKwh.split('\n')) assert.equal(l.split(',').length, 17);
   assert.deepEqual(sent[1].input.slice(3).map(s => s.type), ['thought', 'function_call', 'function_result']); assert.equal(sent[1].input[3].signature, 'x'); const got = sent[1].input[5]; assert.equal(got.call_id, 't1'); assert.equal(JSON.parse(got.result[0].text).totalKwh.homeUse, 48);
 });

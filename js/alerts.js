@@ -53,7 +53,7 @@
     return d ? SC.readingTime(d, model.curve(d).min.slice(-1)[0]) : null;
   }
 
-  /* o: {model, live, low, now, since, sample, expect}. expect: readings should be arriving.
+  /* o: {model, live, low, now, since, sample, expect, budget}. budget: from SC.budget, when one is set. expect: readings should be arriving.
      Returns [{id, kind, title, text, check}], most urgent first. id changes with the event, so hiding one does not hide the next. */
   function alerts(o) {
     const { model, live, low, now } = o, t = SC.manila(now), out = [];
@@ -71,9 +71,12 @@
     const c = t.min >= JUDGE_AT ? solarCheck(model, t.day, o.since) : dayBefore(t.day) >= (o.since || '') ? solarCheck(model, dayBefore(t.day), o.since) : null;
     if (c && c.low) out.push({ id: 'solar:' + c.day, kind: 'solar', check: c, title: c.day === t.day ? 'Solar is well below your recent days' : 'Solar was well below your recent days yesterday',
       text: `It made ${c.made.toFixed(1)} kWh in hours that usually give ${c.usual.toFixed(1)} kWh. It may be the weather, dirty panels or a fault. If it stays low on a sunny day, have the system checked.` });
+    const b = o.budget;
+    if (b && (b.over || b.likely)) out.push({ id: `budget:${b.over ? 'over' : 'likely'}:${b.month}`, kind: 'budget', title: b.over ? 'You are over your grid budget' : 'You may go over your grid budget',
+      text: `${b.say(b.spent)} of ${b.say(b.budget)} so far this month.${b.expected != null && !b.over ? ` At this pace it ends near ${b.say(b.expected)}.` : ''}` });
     return out;
   }
 
-  Object.assign(SC, { OLD_MIN, LOW_SUN, solarCheck, lowSince, alerts });
+  Object.assign(SC, { heldBack, OLD_MIN, LOW_SUN, solarCheck, lowSince, alerts });
   if (typeof module !== 'undefined') module.exports = SC;
 })(globalThis);

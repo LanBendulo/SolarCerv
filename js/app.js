@@ -52,6 +52,9 @@
   const firstDay = () => (demo ? '' : house.since || ''); // first full day with solar
   if (prefs.net == null) prefs.net = prefs.credit > 0; // a credit saved earlier means it was on
   const credit = () => (prefs.net ? prefs.credit : null);
+  /* Real bills and the grid budget, shared by the family. Null without the helper or the online version. */
+  const book = () => (!demo && helper && helper.book) || null;
+  const prices = () => ({ rate: prefs.rate, rateOf: SC.rateOf(prefs.rate, book() ? book().bills : []), credit: credit() });
   function read() { try { return JSON.parse(localStorage.getItem('solarcerv') || '{}'); } catch (e) { return {}; } }
   function savePrefs() { // only what differs from the usual values
     const out = {};
@@ -198,7 +201,7 @@
   const tab = () => { const t = location.hash.slice(1).replace(/^night$/, 'day'); return TABS.includes(t) ? t : (helper && helper.connected) || demo || model.empty ? 'home' : 'history'; };
 
   /* Sol, the chat. The buttons are answered on this device; typed questions go to the AI online. */
-  const sol = SC.Sol({ ask: b => api('/api/ask', b), figures: () => ({ model, live: (helper && helper.live) || null, lost: !!(helper && helper.lost), now: Date.now(), since: firstDay(), rate: prefs.rate, credit: credit(), low: prefs.low, capacity: prefs.capacity, cost: prefs.cost, bill: prefs.bill, currency: prefs.currency }) });
+  const sol = SC.Sol({ ask: b => api('/api/ask', b), figures: () => ({ model, live: (helper && helper.live) || null, lost: !!(helper && helper.lost), now: Date.now(), since: firstDay(), ...prices(), budget: book() && book().budget, sky: helper && helper.sky, low: prefs.low, capacity: prefs.capacity, cost: prefs.cost, bill: prefs.bill, currency: prefs.currency }) });
   document.body.append(sol.button, sol.panel);
 
   function render() {
@@ -229,13 +232,15 @@
     if (!screen.el.isConnected) main.replaceChildren(h('div', { id: 'demo-note' }), screen.el);
     $('demo-note').replaceChildren(...[demoNote()].filter(Boolean));
     screen.slot.replaceChildren(notes); drawNotes();
+    const todayRate = SC.rateOn(prices(), span().today);
     screen.update({ live, model, prefs, cash, now: Date.now(), demo: !!demo, lost: !!(helper && helper.lost), trouble: !demo && !!trouble(), waiting: !!on && !helper.error, progress: !demo && helper ? helper.progress : null,
-      since: firstDay(), money: t => money(t, prefs.rate, credit()), none: on ? 'No reading has arrived yet.' : source.locked ? 'Sign in to see live figures.' : served ? 'Connect iSolarCloud in Settings to see live figures.' : 'Live figures only show on the computer running SolarCerv. Imported reports are in History.' });
+      since: firstDay(), sky: helper && helper.sky, rate: todayRate, money: t => money(t, todayRate, credit()), none: on ? 'No reading has arrived yet.' : source.locked ? 'Sign in to see live figures.' : served ? 'Connect iSolarCloud in Settings to see live figures.' : 'Live figures only show on the computer running SolarCerv. Imported reports are in History.' });
   }
 
   const ICONS = {
     plug: 'M9 3v5M15 3v5M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0zM12 17v4', key: 'M14.5 9.5a4 4 0 1 1-1.2-2.8M12 11l8 8M17 16l2-2', warn: 'M12 4 2.8 20h18.4zM12 10v4.5M12 17.2v.1',
     old: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17M12 7.5V12l3 2', battery: 'M3 8h15v8H3zM21 11v2M6 11v2', solar: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2',
+    budget: 'M7.5 20V4.5H13a4.5 4.5 0 0 1 0 9H7.5M4.5 7.5h15M4.5 10.5h15',
     cloud: 'M7 18.5a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 11a3.8 3.8 0 0 1-.5 7.5zM4 4l16 17', chart: 'M4 20h16M7 16v-4M12 16V6M17 16V9' };
   function icon(id) { const v = SC.s('svg', { viewBox: '0 0 24 24', class: 'ico', 'aria-hidden': 'true' }); v.append(SC.s('path', { d: ICONS[id] })); return v; }
   /* One centred card for loading, empty, offline and error screens: what is going on, and what to do next. */
@@ -261,7 +266,7 @@
     'Only times when the panels were free to work count. When the battery is full and the home needs little, the inverter holds the panels back, which is normal.', `The alert shows below ${Math.round(SC.LOW_SUN * 100)}% of usual. This was ${Math.round(c.share * 100)}%.`]];
   function drawNotes() {
     const bad = demo ? null : trouble(), live = demo ? demo.live : (helper && helper.live) || null, off = prefs.hidden || [];
-    const list = model.empty ? [] : SC.alerts({ model, live, low: prefs.low, now: demo ? demo.live.at : Date.now(), since: firstDay(), sample: !!demo, expect: !bad && !!helper && helper.connected && helper.state === 'on' }).filter(a => !off.includes(a.id));
+    const list = model.empty ? [] : SC.alerts({ model, live, low: prefs.low, now: demo ? demo.live.at : Date.now(), since: firstDay(), sample: !!demo, expect: !bad && !!helper && helper.connected && helper.state === 'on', budget: book() && book().budget ? SC.budget(model, { ...span(), ...prices(), budget: book().budget }) : null }).filter(a => !off.includes(a.id));
     const key = JSON.stringify([bad && bad.textContent, list]);
     if (notes._k === key) return;
     notes._k = key;
@@ -296,6 +301,7 @@
         online() && ['Signed in', 'Live figures show on this device.', 'Sign out', signOut],
         served && helper && !online() && ['iSolarCloud', !on ? 'Not connected' : login ? 'Access has expired' : `Connected${helper.plant ? ` to ${helper.plant}` : ''}, read-only`, !on ? 'Connect' : login ? 'Reconnect' : 'Details', cloudDialog, !on || login],
         ['Import report', 'Excel or CSV files from iSolarCloud. You can also drop them anywhere on the page.', 'Choose files', pickFile],
+        !model.empty && !demo && ['Download everything', 'All days, months, bills and readings in one Excel file, for safekeeping', 'Download', () => SC.saveAll(model, { ...span(), ...prices(), low: prefs.low, book: book() })],
         has && ['Imported data', 'Kept only in this browser on this device', 'View', dataDialog],
         served && !installed() && ['App on this device', 'Opens from its own icon, like other apps', installer ? 'Install' : 'Show me how', install]].filter(Boolean);
     } });
@@ -316,11 +322,18 @@
   }
   const openDay = d => { view = { level: 'day', key: d }; location.hash = '#history'; };
   const dayPage = SC.Day({ explain, short, name: d => name('day', d) });
-  const renderDay = () => showPage(dayPage, Object.assign(span(), { model, cash, rate: prefs.rate, low: prefs.low }));
+  const renderDay = () => showPage(dayPage, Object.assign(span(), { model, cash, ...prices(), low: prefs.low }));
   const recordPage = SC.Records({ short, name: d => name('day', d), open: openDay });
   const renderRecords = () => showPage(recordPage, Object.assign(span(), { model }));
-  const savePage = SC.Savings({ explain, settings, open: openDay });
-  const renderSavings = () => showPage(savePage, Object.assign(span(), { model, cash, currency: prefs.currency, rate: prefs.rate, credit: credit(), cost: prefs.cost, bill: prefs.bill }));
+  const closeDialog = () => dlg.close();
+  async function saveBook(change) { const v = await api('/api/home', change); if (helper) { helper.book = v.book; helper.sky = v.sky; } render(); }
+  const books = SC.BillBook({ dialog: openDialog, close: closeDialog, explain, save: saveBook });
+  function shareMonth() {
+    const o = Object.assign(span(), prices()), b = SC.bills(model, o);
+    if (b && b.months.length) SC.shareMonth({ sample: !!demo, dialog: openDialog, close: closeDialog, cash, months: () => b.months.map(m => m.key).reverse(), facts: k => SC.monthFacts(model, k, o) }, b.months[b.months.length - 1].key);
+  }
+  const savePage = SC.Savings({ explain, settings, open: openDay, share: shareMonth, book: books });
+  const renderSavings = () => showPage(savePage, Object.assign(span(), { model, cash, currency: prefs.currency, ...prices(), book: book(), cost: prefs.cost, bill: prefs.bill }));
 
   function renderHistory() {
     if (model.empty) return renderEmpty();
@@ -495,9 +508,9 @@
   function tiles(r, sp) {
     const t = (label, v, unit, sub) => h('div', { class: 'card tile' }, h('h2', {}, label), h('div', { class: 'v' }, v, unit && h('small', {}, unit)), sub && h('p', { class: 'muted' }, sub));
     const avg = view.level !== 'day' && SC.perDay(model, view.level, view.key, span()), per = f => (avg && avg.rec[f] != null ? `${fmt(avg.rec[f])} kWh a day` : null);
-    const m = money(r, prefs.rate, credit());
+    const p = SC.periodRate(model, view.level, view.key, prices()), m = money(r, p, credit());
     const list = [
-      m && t('Davao Light cost', cash(m.spent), null, `${fmt(r.buy)} kWh × ${cash(prefs.rate)}`),
+      m && t('Davao Light cost', cash(m.spent), null, typeof p === 'number' ? `${fmt(r.buy)} kWh × ${cash(p)}` : `${fmt(r.buy)} kWh, ${cash(p.buy)} on average`),
       r.buy != null && t('Bought from grid', fmt(r.buy), 'kWh', per('buy')),
       sp.selfPct != null && t('Own power', Math.round(sp.selfPct) + '%', null, 'of what your home used'),
       r.load != null && t('Home used', fmt(r.load), 'kWh', per('load')),
@@ -523,7 +536,7 @@
     return wrap(sub, h('div', { class: 'tiles' }, [
       n ? t('Total night load', fmt(n.load), 'kWh') : t('Total night load', '—', null, 'No load readings in this report'),
       n && t('Average night load', w[0], w[1]),
-      n && n.bought != null && t('Bought at night', fmt(n.bought), 'kWh', prefs.rate ? `${cash(n.bought * prefs.rate)}` : null),
+      n && n.bought != null && t('Bought at night', fmt(n.bought), 'kWh', SC.rateOn(prices(), d) ? cash(n.bought * SC.rateOn(prices(), d)) : null),
       t(`Battery reached ${prefs.low}%`, lowText(l) || '—', null, !l ? 'No battery level in this report' : l.hit ? name('day', l.key) : l.gap ? `No readings from ${clock(l.gap[0])} to ${clock(l.gap[1])}` : l.until < 1800 ? `Readings end ${clock(l.until % 1440)}` : null)]));
   }
 
@@ -544,9 +557,10 @@
   function periodCharts(kids, rec) {
     const { level, key } = view, cl = model.childLevel(level), out = [];
     const n = level === 'year' ? 12 : new Date(Date.UTC(+key.slice(0, 4), +key.slice(5, 7), 0)).getUTCDate();
+    const pay = prices(), flat = SC.periodRate(model, level, key, pay);
     const slots = Array.from({ length: n }, (_, i) => {
       const k = `${key}-${String(i + 1).padStart(2, '0')}`, r = kids.includes(k) ? model.get(cl, k) : null;
-      return { key: k, night: cl === 'day' && r ? model.night(k) : null, low: cl === 'day' && r ? model.batteryLow(k, prefs.low) : null, label: level === 'year' ? MON[i] : String(i + 1), name: name(cl, k), r, sp: split(r), m: money(r, prefs.rate, credit()) };
+      return { key: k, night: cl === 'day' && r ? model.night(k) : null, low: cl === 'day' && r ? model.batteryLow(k, prefs.low) : null, label: level === 'year' ? MON[i] : String(i + 1), name: name(cl, k), r, sp: split(r), m: money(r, SC.periodRate(model, cl, k, pay), credit()) };
     });
     const every = level === 'year' ? 'month' : 'day', onPick = b => go(cl, b.key);
     const mk = f => slots.map(x => ({ key: x.key, label: x.label, name: x.name, vals: x.r ? f(x) : null }));
@@ -562,7 +576,7 @@
       charts.push(card(`Home use each ${every}`, 'Split by where it came from', src, el => bars(el, { buckets: mk(x => x.sp.home), series: src, unit: 'kWh', label: `Home use each ${every}`, totalName: 'used', onPick })));
       charts.push(card('Powered by your own system', 'Share of home use you did not buy from the grid', null, el => lines(el, { xs: slots, series: [{ name: 'own power', color: '--home', vals: slots.map(x => (x.sp ? x.sp.selfPct : null)), area: true }], unit: '%', digits: 0, max: 100, label: `Share of own power each ${every}` })));
     }
-    if (slots.some(x => x.m)) charts.push(card(`Davao Light cost each ${every}`, `Bought from grid × ${cash(prefs.rate)} per kWh`, null, el => bars(el, { buckets: mk(x => (x.m ? [x.m.spent] : null)), series: [{ name: 'cost', color: '--gridc' }], unit: prefs.currency, format: cash, label: `Davao Light cost each ${every}`, onPick })));
+    if (slots.some(x => x.m)) charts.push(card(`Davao Light cost each ${every}`, typeof flat === 'number' ? `Bought from grid × ${cash(flat)} per kWh` : 'Bought from grid × the rate of each day', null, el => bars(el, { buckets: mk(x => (x.m ? [x.m.spent] : null)), series: [{ name: 'cost', color: '--gridc' }], unit: prefs.currency, format: cash, label: `Davao Light cost each ${every}`, onPick })));
     out.push(h('div', { class: 'charts' }, charts));
 
     const have = slots.filter(x => x.r), total = f => (sumKids ? sumKids[f] : null);

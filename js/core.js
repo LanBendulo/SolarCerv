@@ -368,10 +368,33 @@
     return o;
   }
 
-  /* What solar was worth: grid power you did not have to buy, plus anything you were paid for. */
+  /* What solar was worth: grid power you did not have to buy, plus anything you were paid for.
+     rate: one price, or {buy, own} when a period has days with different prices (see periodRate). */
   function money(r, rate, credit) {
     if (!r || !rate || r.load == null || r.buy == null) return null;
-    return { saved: Math.max(r.load - r.buy, 0) * rate + (r.feed || 0) * (credit || 0), spent: r.buy * rate };
+    const p = typeof rate === 'number' ? { buy: rate, own: rate } : rate;
+    return { saved: Math.max(r.load - r.buy, 0) * p.own + (r.feed || 0) * (credit || 0), spent: r.buy * p.buy };
+  }
+
+  /* The price per kWh on a day (or, for YYYY-MM, in the middle of that month). A day inside a bill has the price of that
+     bill. After it, the price stays until the next bill. Before the first bill it is the usual rate from Settings.
+     bills: [{from, to, rate}]. `to` is the day the meter was read, which already belongs to the next bill. */
+  function rateOf(usual, bills) {
+    const list = [...(bills || [])].filter(b => b.rate > 0).sort((a, b) => (a.from < b.from ? -1 : 1));
+    return key => { const d = key.length === 7 ? key + '-15' : key; let r = usual; for (const b of list) if (b.from <= d) r = b.rate; return r; };
+  }
+  /* o: {rate, rateOf}. rateOf is left out when there is one price for everything. */
+  const rateOn = (o, key) => (o.rateOf ? o.rateOf(key) : o.rate);
+  /* The price for a whole period: a number when it never changed, else the average weighted by the kWh of each day. */
+  function periodRate(model, level, key, o) {
+    if (level === 'day' || !o.rateOf) return rateOn(o, key);
+    const days = model.keys('day').filter(d => d.startsWith(key)), months = level === 'year' ? model.keys('month').filter(m => m.startsWith(key) && !days.some(d => d.startsWith(m))) : [];
+    const list = [...days.map(d => ['day', d]), ...months.map(m => ['month', m])];
+    if (!list.length) return rateOn(o, level === 'year' ? key + '-06' : key);
+    const all = list.map(([, k]) => rateOn(o, k));
+    if (all.every(r => r === all[0])) return all[0];
+    const mean = f => { let kwh = 0, sum = 0; list.forEach(([l, k], i) => { const r = model.get(l, k), v = r && r.load != null && r.buy != null ? f(r) : 0; kwh += v; sum += v * all[i]; }); return kwh > 0 ? sum / kwh : all[all.length - 1]; };
+    return { buy: mean(r => r.buy), own: mean(r => Math.max(r.load - r.buy, 0)) };
   }
 
   const daysIn = m => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
@@ -439,15 +462,15 @@
     return { days: past.length, load: mean('load'), avg: mean('avg'), bought: mean('bought'), least: least.length ? least.reduce((a, b) => a + b, 0) / least.length : null };
   }
 
-  /* Money saved since the system went in. o: {since, today, rate, credit, cost, bill}; days are YYYY-MM-DD.
+  /* Money saved since the system went in. o: {since, today, rate, rateOf, credit, cost, bill}; days are YYYY-MM-DD.
      Adds up day by day. A month that only has its own total counts too, unless it is the month of the installation. */
   function savings(model, o) {
-    if (!(o.rate > 0)) return null;
+    if (!(rateOn(o, o.today) > 0)) return null;
     const since = o.since || '', list = [];
     let total = 0, days = 0, fullDays = 0, savedFull = 0, spentFull = 0, month = null, monthDays = 0;
     const net = (r, m) => Math.max(0, m.spent - (r.feed || 0) * (o.credit || 0));
     const add = (key, r, n, whole) => {
-      const m = money(r, o.rate, o.credit);
+      const m = money(r, rateOn(o, key), o.credit);
       if (!m) return;
       total += m.saved; days += n;
       if (whole) { fullDays += n; savedFull += m.saved; spentFull += net(r, m); }
@@ -468,10 +491,11 @@
   }
 
   /* The grid bill of each month since the system went in, next to what the same home use would have cost without solar.
-     o: {since, today, rate, credit}. `usual` is a whole month at the pace of the last full days (30 at most), from 3 days on. */
+     o: {since, today, rate, rateOf, credit}. `usual` is a whole month at the pace of the last full days (30 at most) and today's rate, from 3 days on. */
   function bills(model, o) {
-    if (!(o.rate > 0)) return null;
-    const since = o.since || '', days = [], pay = r => Math.max(0, r.buy * o.rate - (r.feed || 0) * (o.credit || 0));
+    const rate = rateOn(o, o.today);
+    if (!(rate > 0)) return null;
+    const since = o.since || '', days = [], pay = (r, spent) => Math.max(0, spent - (r.feed || 0) * (o.credit || 0));
     const fits = r => r && r.load != null && r.buy != null, months = [];
     for (const k of model.keys('month')) {
       const kids = model.children('month', k).filter(d => d >= since && d <= o.today && fits(model.get('day', d)));
@@ -479,12 +503,13 @@
       if (!kids.length && !whole) continue;
       const r = whole || sum(kids.map(d => model.get('day', d)));
       for (const d of kids) if (d < o.today && model.settled(d)) days.push(model.get('day', d));
-      months.push({ key: k, days: whole ? daysIn(k) : kids.length, from: whole || kids[0].endsWith('-01') ? null : kids[0], load: r.load, buy: r.buy, without: r.load * o.rate, paid: pay(r) });
+      const cost = f => (whole ? r[f] * rateOn(o, k) : kids.reduce((a, d) => a + model.get('day', d)[f] * rateOn(o, d), 0));
+      months.push({ key: k, days: whole ? daysIn(k) : kids.length, from: whole || kids[0].endsWith('-01') ? null : kids[0], load: r.load, buy: r.buy, without: cost('load'), paid: pay(r, cost('buy')) });
     }
     const last = days.slice(-30), all = last.length >= 3 ? sum(last) : null, up = v => v / last.length * 365 / 12;
-    return { months, usual: all && { days: last.length, without: up(all.load * o.rate), paid: up(pay(all)) } };
+    return { months, usual: all && { days: last.length, without: up(all.load * rate), paid: up(pay(all, all.buy * rate)) } };
   }
 
-  Object.assign(SC, { before, perDay, records, dayUse, dayLow, compareDay, savings, bills, FIELDS, LEVELS, num, classify, parseTime, parseTable, readFile, integrate, Model, split, money, sum });
+  Object.assign(SC, { before, perDay, records, dayUse, dayLow, compareDay, savings, bills, FIELDS, LEVELS, num, classify, parseTime, parseTable, readFile, integrate, Model, split, money, rateOf, rateOn, periodRate, daysIn, sum });
   if (typeof module !== 'undefined') module.exports = SC;
 })(globalThis);

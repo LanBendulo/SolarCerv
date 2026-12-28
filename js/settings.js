@@ -54,7 +54,7 @@
     const el = h('div', { class: 'settings' }, h('div', { class: 'say-row' }, h('h2', { class: 'say' }, 'Settings'), said), ctx.notes,
       h('div', { class: 'set-grid' },
         group('Electricity',
-          field('rate', 'Electric rate', 'Your Davao Light price. Changing it recalculates every day, past ones too.', 'per kWh', prefs.currency),
+          field('rate', 'Electric rate', 'Your Davao Light price, used until your first real bill in Savings. Each bill then brings its own rate.', 'per kWh', prefs.currency),
           field('bill', 'Monthly bill before solar', 'Used to compare with what you pay now.', 'a month', prefs.currency),
           h('div', { class: 'field' }, h('div', {}, h('label', { for: 'set-net' }, 'Net metering'), h('p', { class: 'muted' }, 'Turn on only if Davao Light pays you for power you send back.')), net), credit),
         group('Solar system',

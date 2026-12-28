@@ -35,7 +35,7 @@
     const empty = h('section', { class: 'card state' }, h('h2', {}, 'No daily figures yet'), h('p', {}, 'They come by themselves with live data, or import a Daily or Monthly report.'));
     const el = h('div', { class: 'day' }, h('h2', { class: 'say' }, 'Day, 12 AM to 12 AM'), empty, body);
 
-    /* s: {model, rate, cash, low, since, today} */
+    /* s: {model, rate, rateOf, cash, low, since, today} */
     function update(s) {
       st = s;
       const { model } = s, seen = Object.fromEntries(model.keys('day').map(d => [d, SC.dayUse(model, d, s)]).filter(x => x[1]));
@@ -44,7 +44,7 @@
       if (!list.length) return;
       key = picked && seen[picked] ? picked : list[list.length - 1];
       const i = list.indexOf(key), n = seen[key], l = SC.dayLow(model, key, s.low), running = key === s.today;
-      cmp = SC.compareDay(model, key, s);
+      cmp = SC.compareDay(model, key, s); st.price = SC.rateOn(s, key);
       back.disabled = i <= 0; next.disabled = i >= list.length - 1;
       const opts = [...list].reverse().join();
       if (choose._k !== opts) { choose._k = opts; choose.replaceChildren(...[...list].reverse().map(k => h('option', { value: k }, ctx.name(k)))); }
@@ -59,7 +59,7 @@
       const sofar = n.complete ? '' : running ? 'So far' : n.hours ? `From ${fmt(n.hours)} of 24 hours` : 'Not a full day';
       fill(avg, power(n.avg), sofar);
       fill(bought, n.bought == null ? ['—'] : [fmt(n.bought), 'kWh'], n.bought == null ? 'No grid readings' : sofar || (n.load > 0 ? `${Math.round(Math.min(1, n.bought / n.load) * 100)}% of the day’s load` : ''));
-      fill(cost, n.bought == null || !s.rate ? ['—'] : [s.cash(n.bought * s.rate)], !s.rate ? 'Set the electric rate in Settings' : n.bought == null ? 'No grid readings' : sofar || `At ${s.cash(s.rate)} per kWh`);
+      fill(cost, n.bought == null || !st.price ? ['—'] : [s.cash(n.bought * st.price)], !st.price ? 'Set the electric rate in Settings' : n.bought == null ? 'No grid readings' : sofar || `At ${s.cash(st.price)} per kWh`);
       low.t.textContent = `Battery reached ${s.low}%`;
       fill(low, [lowText(l, running)], !l ? 'No battery readings' : l.hits.length > 1 ? `Again at ${l.hits.slice(1).map(x => clock(x.min)).join(' and ')}` : l.hits.length ? (l.below ? `It also started the day at ${st.low}% or lower` : '') : l.gap ? `No readings ${clock(l.gap[0])} to ${clock(l.gap[1])}` : l.below ? `It started the day at ${st.low}% or lower` : '');
       low.el.classList.toggle('words', !!l && !(l.hits.length && !l.hits[0].late));
@@ -73,10 +73,10 @@
       if (!cmp) { cmpBody.replaceChildren(h('p', { class: 'muted' }, 'There are no earlier full days to compare with yet.')); return; }
       /* The change between the two numbers as shown, so the row adds up. */
       const diff = (a, b, show, step) => { if (a == null || b == null) return '—'; const x = Math.round(a / step) - Math.round(b / step); return x ? `${x > 0 ? '▲' : '▼'} ${show(Math.abs(x) * step)}` : 'Same'; };
-      const kwh = v => (v == null ? '—' : `${fmt(v)} kWh`), kw = v => power(v).join(' ').trim(), m = v => (v == null || !st.rate ? '—' : st.cash(v * st.rate));
+      const kwh = v => (v == null ? '—' : `${fmt(v)} kWh`), kw = v => power(v).join(' ').trim(), m = v => (v == null || !st.price ? '—' : st.cash(v * st.price));
       const pct = v => (v == null ? '—' : Math.round(v) + '%');
       const rows = [['Total load', kwh(n.load), kwh(cmp.load), diff(n.load, cmp.load, kwh, 0.1)], ['Average load', kw(n.avg), kw(cmp.avg), diff(n.avg, cmp.avg, kw, Math.max(n.avg, cmp.avg) >= 1 ? 0.01 : 0.001)],
-        ['Bought', kwh(n.bought), kwh(cmp.bought), diff(n.bought, cmp.bought, kwh, 0.1)], ['Cost', m(n.bought), m(cmp.bought), st.rate && cmp.bought != null && n.bought != null ? diff(n.bought * st.rate, cmp.bought * st.rate, st.cash, 0.01) : '—'],
+        ['Bought', kwh(n.bought), kwh(cmp.bought), diff(n.bought, cmp.bought, kwh, 0.1)], ['Cost', m(n.bought), m(cmp.bought), st.price && cmp.bought != null && n.bought != null ? diff(n.bought * st.price, cmp.bought * st.price, st.cash, 0.01) : '—'],
         ['Lowest battery', pct(l && l.least), pct(cmp.least), diff(l && l.least, cmp.least, pct, 1)]];
       cmpBody.replaceChildren(h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, ['', n.complete ? 'This day' : 'So far', 'Usual', ...(n.complete ? ['Change'] : [])].map(x => h('th', { scope: 'col' }, x)))),
         h('tbody', {}, rows.map(r => h('tr', {}, r.slice(0, n.complete ? 4 : 3).map((c, i) => h(i ? 'td' : 'th', { scope: i ? null : 'row' }, c)))))),
@@ -90,7 +90,7 @@
       const sum = f => full.reduce((a, x) => a + (x[1][f] || 0), 0), lows = full.map(([k]) => SC.dayLow(model, k, st.low)).filter(l => l && (l.hits.length || !l.gap));
       const fact = (v, u, text) => h('div', {}, h('div', { class: 'v' }, v, u && h('small', {}, u)), h('p', { class: 'muted' }, text));
       allBox.replaceChildren(...[fact(String(full.length), null, `full ${full.length === 1 ? 'day' : 'days'}${since ? ` since ${ctx.short(since)}` : ''}`), fact(fmt(sum('load') / full.length), 'kWh', `a day, ${fmt(sum('load'))} kWh in all`), fact(...power(sum('load') / sum('hours')), 'average load'),
-        st.rate && fact(st.cash(sum('bought') * st.rate / full.length), null, 'bought a day'), lows.length && fact(`${lows.filter(l => l.hits.length || l.below).length} of ${lows.length}`, null, `days at or below ${st.low}%`)].filter(Boolean));
+        st.price && fact(st.cash(full.reduce((a, [k, x]) => a + (x.bought || 0) * SC.rateOn(st, k), 0) / full.length), null, 'bought a day'), lows.length && fact(`${lows.filter(l => l.hits.length || l.below).length} of ${lows.length}`, null, `days at or below ${st.low}%`)].filter(Boolean));
     }
 
     function draw(seen) {
