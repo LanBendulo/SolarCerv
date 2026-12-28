@@ -1,0 +1,19 @@
+.vercel
+node_modules
+public
+.env*
+# Never in GitHub: reports, sign-ins and figures from a real house
+*.xlsx
+*.xls
+*.csv
+*.log
+settings.json
+online.json
+home.json
+days.json
+curves.json
+sync.json
+family-password*
+
+.vercel
+.env*

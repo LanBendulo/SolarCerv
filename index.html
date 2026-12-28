@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SolarCerv</title>
+<meta name="description" content="Solar, battery and grid power at home">
+<meta name="theme-color" content="#f1f4f8">
+<meta name="apple-mobile-web-app-title" content="SolarCerv">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top">
+  <h1>SolarCerv <span id="site"></span></h1>
+  <nav class="tabs" aria-label="Main">
+    <a href="#home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20h-5.5v-5h-5v5H4z"/></svg>Home</a>
+    <a href="#night"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>Night</a>
+    <a href="#history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-4M12 16V6M17 16V9"/></svg>History</a>
+    <a href="#savings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 20V4.5H13a4.5 4.5 0 0 1 0 9H7.5M4.5 7.5h15M4.5 10.5h15"/></svg>Savings</a>
+    <a href="#records"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H4.5v1.5A3.5 3.5 0 0 0 8 11M16 6h3.5v1.5A3.5 3.5 0 0 1 16 11M12 14v4M8.5 20h7"/></svg>Records</a>
+    <a href="#settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</a>
+  </nav>
+  <input type="file" id="file" multiple accept=".xlsx,.xls,.xlsm,.csv" hidden>
+</header>
+<div id="msg" role="status" aria-live="polite"></div>
+<main id="main">
+  <section class="card state" role="status"><div class="spin" aria-hidden="true"></div><h2>Opening SolarCerv…</h2>
+    <p class="slow">This is taking longer than usual. Reload the page, or close it and open SolarCerv again.</p></section>
+</main>
+<div id="drop" hidden><p>Drop your reports to import them</p></div>
+<dialog id="dlg"></dialog>
+<noscript>SolarCerv needs JavaScript turned on.</noscript>
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/flow.js"></script>
+<script src="js/alerts.js"></script>
+<script src="js/source.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/picture.js"></script>
+<script src="js/home.js"></script>
+<script src="js/night.js"></script>
+<script src="js/savings.js"></script>
+<script src="js/records.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/demo.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

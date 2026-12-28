@@ -1,0 +1,19 @@
+# Upload only the web page and the online version. Reports, the helper's server and tests stay out.
+/*
+!/index.html
+!/sw.js
+!/manifest.webmanifest
+!/css
+!/js
+!/icons
+!/vendor
+!/api
+!/online
+/online/password.js
+!/helper
+/helper/*
+!/helper/isolarcloud.js
+!/helper/collector.js
+!/package.json
+!/package-lock.json
+!/vercel.json

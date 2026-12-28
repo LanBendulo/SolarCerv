@@ -1,0 +1,12 @@
+{
+  "name": "solarcerv",
+  "private": true,
+  "description": "Home solar dashboard. The packages are only for the online version; the helper on the home computer needs none.",
+  "scripts": { "start": "node helper/server.js", "test": "node --test", "build": "node online/build.js" },
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@vercel/blob": "3.0.1",
+    "@vercel/functions": "4.0.8",
+    "@vercel/schedules": "0.1.0"
+  }
+}
