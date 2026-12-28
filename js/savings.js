@@ -9,7 +9,7 @@
 
   /* ctx: {explain, settings(), open(day)} */
   SC.Savings = function (ctx) {
-    let st = null, x = null;
+    let st = null, x = null, b = null;
     const how = (title, ...text) => h('button', { class: 'link how', onclick: () => ctx.explain(title, text.map(t => (typeof t === 'function' ? t() : t)).filter(Boolean)) }, 'How is this calculated?');
     const rule = () => `Each day: (home use − bought from the grid) × ${st.cash(st.rate)}, never below zero.${st.credit ? ` Net metering is on, so power sent back adds ${st.cash(st.credit)} per kWh.` : ' Power sent back to the grid is not counted, because net metering is off.'}`;
 
@@ -30,9 +30,14 @@
     const was = row('was', 'Before solar'), now = row('now', 'With solar'), verdict = h('div', { class: 'answer' });
     const bill = h('section', { class: 'card compare' }, h('div', { class: 'row' }, h('h2', {}, 'Your Davao Light cost per day'), h('span', { class: 'tag' }, 'Estimate')), verdict, was.el, now.el,
       how('Your Davao Light cost per day', () => `Before solar: ${st.cash(st.bill)} a month × 12 ÷ 365 = ${st.cash(x.before)} a day.`, () => `With solar: ${st.cash(x.spentFull)} of grid power over ${plural(x.fullDays, 'full day')} = ${st.cash(x.after)} a day.`, 'It only counts energy at your rate. Fixed charges on the bill are not included, and today is left out because it is not over yet.'));
+    const no = row('was', 'Without solar'), yes = row('now', 'With solar'), when = h('p', { class: 'muted' }), less = h('div', { class: 'answer' }), fullBox = h('div', { class: 'full-month' }), monthBox = h('div', {});
+    const monthly = h('section', { class: 'card compare monthly' }, h('h2', {}, 'Your Davao Light bill'), when, less, no.el, yes.el, fullBox, monthBox,
+      how('Your Davao Light bill', () => `Without solar: all the power your home used × ${st.cash(st.rate)}.`, () => `With solar: only the power you bought from the grid × ${st.cash(st.rate)}${st.credit ? `, minus ${st.cash(st.credit)} for each kWh sent back` : ''}.`,
+        () => (b.usual ? `A full month: your average over the last ${plural(b.usual.days, 'full day')}, for a month of 30.4 days. Weather and aircon use will move it.` : 'A full-month estimate shows after 3 full days of figures.'),
+        'Without solar assumes you would have used the same amount of power. Your real bill also has its own meter-reading dates and may have fixed charges, so it will not match exactly.'));
     const chartBox = h('div', {}), chartHead = h('h2', {}, 'Saved each day');
     const chart = h('section', { class: 'card' }, h('div', { class: 'chart-head' }, chartHead, h('p', {}, 'Tap a bar to open that day')), chartBox);
-    const body = h('div', {}, h('div', { class: 'save-grid' }, payback, h('div', { class: 'home-side' }, h('div', { class: 'big-tiles' }, today.el, month.el), bill)), chart);
+    const body = h('div', {}, h('div', { class: 'save-grid' }, payback, h('div', { class: 'home-side' }, h('div', { class: 'big-tiles' }, today.el, month.el), bill)), monthly, chart);
     const empty = h('section', { class: 'card empty' });
     const el = h('div', { class: 'savings' }, h('h2', { class: 'say' }, 'Savings'), empty, body);
 
@@ -69,7 +74,28 @@
         was.v.textContent = o.cash(x.before); now.v.textContent = o.cash(x.after);
         was.i.style.width = x.before / top * 100 + '%'; now.i.style.width = x.after / top * 100 + '%';
       }
-      drawChart();
+      drawBills(); drawChart();
+    }
+    const round = v => st.cash(Math.round(v)).replace(/\.00$/, '');
+    function drawBills() {
+      b = SC.bills(st.model, st);
+      const m = b && b.months[b.months.length - 1];
+      monthly.hidden = !m;
+      if (!m) return;
+      const label = k => `${MONTHS[+k.slice(5) - 1]} ${k.slice(0, 4)}`, now = m.key === st.today.slice(0, 7), cut = m.without > 0 ? Math.round((1 - m.paid / m.without) * 100) : 0, top = Math.max(m.without, m.paid) || 1;
+      when.textContent = `${label(m.key)}${now ? ' so far' : ''}${m.from ? `, from ${nice(m.from)}` : ''}`;
+      less.textContent = cut > 0 ? `${st.cash(m.without - m.paid)} lower with solar` : cut < 0 ? `${st.cash(m.paid - m.without)} higher with solar` : 'About the same';
+      no.v.textContent = st.cash(m.without); yes.v.textContent = st.cash(m.paid);
+      no.i.style.width = m.without / top * 100 + '%'; yes.i.style.width = m.paid / top * 100 + '%';
+      const u = b.usual, fact = (name, v) => h('div', {}, h('p', { class: 'muted' }, name), h('div', { class: 'v' }, v));
+      fullBox.hidden = !u;
+      if (u) fullBox.replaceChildren(h('div', { class: 'row' }, h('h3', {}, 'A full month at this pace'), h('span', { class: 'tag' }, 'Estimate')), h('div', { class: 'facts two' }, fact('Without solar', round(u.without)), fact('With solar', round(u.paid))),
+        ...(st.bill && u.without > st.bill * 1.1 ? [h('p', { class: 'muted fine' }, `Without solar this would be more than your old bill of ${round(st.bill)}, because your home uses more power now.`)] : []));
+      monthBox.hidden = b.months.length < 2;
+      if (monthBox.hidden) return;
+      const line = (name, w, p, tag = 'td') => h('tr', {}, h('th', { scope: 'row' }, name), h(tag, {}, st.cash(w)), h(tag, {}, st.cash(p))), all = f => b.months.reduce((a, q) => a + q[f], 0);
+      monthBox.replaceChildren(h('table', { class: 'plain' }, h('thead', {}, h('tr', {}, ['Month', 'Without solar', 'With solar'].map(t => h('th', { scope: 'col' }, t)))),
+        h('tbody', {}, [...b.months].reverse().slice(0, 12).map(q => line(label(q.key) + (q.key === st.today.slice(0, 7) ? ', so far' : ''), q.without, q.paid)), line(b.months.length > 12 ? 'Total, all months' : 'Total', all('without'), all('paid')))));
     }
     function drawChart() {
       if (!st || body.hidden) return;

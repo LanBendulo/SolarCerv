@@ -467,6 +467,24 @@
     return { total, days, list, fullDays, perDay, payback, date, month, monthDays, today: t ? t.saved : null, missing: Math.max(0, span - days - (t ? 0 : 1)), spentFull, before: o.bill > 0 ? o.bill * 12 / 365 : null, after: fullDays ? spentFull / fullDays : null };
   }
 
-  Object.assign(SC, { before, perDay, records, dayUse, dayLow, compareDay, savings, FIELDS, LEVELS, num, classify, parseTime, parseTable, readFile, integrate, Model, split, money, sum });
+  /* The grid bill of each month since the system went in, next to what the same home use would have cost without solar.
+     o: {since, today, rate, credit}. `usual` is a whole month at the pace of the last full days (30 at most), from 3 days on. */
+  function bills(model, o) {
+    if (!(o.rate > 0)) return null;
+    const since = o.since || '', days = [], pay = r => Math.max(0, r.buy * o.rate - (r.feed || 0) * (o.credit || 0));
+    const fits = r => r && r.load != null && r.buy != null, months = [];
+    for (const k of model.keys('month')) {
+      const kids = model.children('month', k).filter(d => d >= since && d <= o.today && fits(model.get('day', d)));
+      const whole = !kids.length && k > since.slice(0, 7) && k < o.today.slice(0, 7) && fits(model.get('month', k)) ? model.get('month', k) : null;
+      if (!kids.length && !whole) continue;
+      const r = whole || sum(kids.map(d => model.get('day', d)));
+      for (const d of kids) if (d < o.today && model.settled(d)) days.push(model.get('day', d));
+      months.push({ key: k, days: whole ? daysIn(k) : kids.length, from: whole || kids[0].endsWith('-01') ? null : kids[0], load: r.load, buy: r.buy, without: r.load * o.rate, paid: pay(r) });
+    }
+    const last = days.slice(-30), all = last.length >= 3 ? sum(last) : null, up = v => v / last.length * 365 / 12;
+    return { months, usual: all && { days: last.length, without: up(all.load * o.rate), paid: up(pay(all)) } };
+  }
+
+  Object.assign(SC, { before, perDay, records, dayUse, dayLow, compareDay, savings, bills, FIELDS, LEVELS, num, classify, parseTime, parseTable, readFile, integrate, Model, split, money, sum });
   if (typeof module !== 'undefined') module.exports = SC;
 })(globalThis);

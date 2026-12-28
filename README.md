@@ -10,6 +10,7 @@ Tabs: **Home** (what is happening now), **Day** (12 AM to 12 AM, next to earlier
 - Power on each line is worked out, because Sungrow only gives six totals: solar goes to the home, then the battery, then the grid. Under 20 W is idle.
 - Movement stops and a warning shows when the newest reading is over 15 minutes old.
 - Saved today = (home use - bought) x rate, from Sungrow's own daily totals, not from single readings.
+- Davao Light bill: without solar = home use x rate; with solar = kWh bought x rate, for each calendar month since the first full day with solar. The full-month estimate is the average of the last full days (30 at most) x 30.4.
 - Payback = total saved / system cost, counted from the first full day with solar. A date shows only after 30 full days, from the average day so far. Credit for power sent back counts only with net metering on.
 - Alerts, inside the page only: battery at or below the limit; no reading for 30 minutes; solar well below recent days.
 - Solar alert: from noon, solar is compared with the same half hours (8 AM to 4 PM) of up to 7 days before. It shows under 60% of usual. Times when a full battery makes the inverter hold the panels back are left out, because that is normal. It needs 3 earlier days and about 2 hours to compare.

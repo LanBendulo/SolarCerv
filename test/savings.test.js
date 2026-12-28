@@ -42,3 +42,16 @@ test('settings accept sensible numbers and explain the rest', () => {
   for (const [k, t] of [['rate', ''], ['rate', '0'], ['rate', '-5'], ['rate', 'abc'], ['rate', '1e3'], ['low', '0'], ['low', '100'], ['low', ''], ['cost', '0'], ['bill', '12 thousand']]) assert.ok(v(k, t).error, k + ' ' + t);
   assert.deepEqual(v('bill', ''), { value: null }); assert.deepEqual(v('credit', '0'), { value: 0 });
 });
+
+test('bills: without solar is all home use, with solar only what was bought, month by month', () => {
+  const day = { '2026-12-21': { load: 50, buy: 50 }, '2026-12-22': { load: 30, buy: 8, feed: 2 }, '2026-12-31': { load: 20, buy: 4, feed: 0 }, '2027-01-01': { load: 40, buy: 10, feed: 1 }, '2027-01-02': { load: 6, buy: 1, feed: 0 } };
+  const m = SC.Model({ day, official: day }), o = { since: '2026-12-22', today: '2027-01-02', rate: 10, credit: null }, r = SC.bills(m, o);
+  assert.deepEqual(r.months.map(x => [x.key, x.days, x.from, x.without, x.paid]), [['2026-12', 2, '2026-12-22', 500, 120], ['2027-01', 2, null, 460, 110]]); // the day before the system does not count
+  assert.equal(r.usual.days, 3); near(r.usual.without, 900 / 3 * 365 / 12); near(r.usual.paid, 220 / 3 * 365 / 12); // today is not a full day
+  assert.equal(SC.bills(m, { ...o, today: '2027-01-01' }).usual, null); assert.equal(SC.bills(m, { ...o, rate: null }), null);
+  near(SC.bills(m, { ...o, credit: 5 }).months[0].paid, 110); near(SC.bills(m, { ...o, credit: 1000 }).months[0].paid, 0); // never below zero
+});
+test('bills: a month known only by its total counts, but not the month of installation', () => {
+  const m = SC.Model({ month: { '2026-12': { load: 900, buy: 800 }, '2027-01': { load: 600, buy: 100 } } }), r = SC.bills(m, { since: '2026-12-22', today: '2027-02-05', rate: 10 });
+  assert.deepEqual(r.months.map(x => [x.key, x.days, x.without, x.paid]), [['2027-01', 31, 6000, 1000]]); assert.equal(r.usual, null);
+});

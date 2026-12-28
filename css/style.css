@@ -209,6 +209,7 @@ button.danger { color: var(--bad); }
 .pay-left { margin-top: 16px; font-size: 17px; }
 .compare { flex: 1; } .compare .row { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
 .cmp { margin: 10px 0; } .cmp .pay-ends { font-size: 15px; margin-bottom: 5px; }
+.monthly { margin-bottom: 14px; } .monthly .cmp .pay-ends b { font-size: 19px; } .full-month { margin: 18px 0 6px; padding-top: 14px; border-top: 1px solid var(--border); } .full-month h3 { font-size: 15px; font-weight: 600; } .facts.two { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 8px 0; }
 .cmp-track { height: 14px; } .cmp-track i { display: block; height: 100%; min-width: 4px; border-radius: 7px; transition: width .7s; }
 .cmp-track .was { background: var(--base); } .cmp-track .now { background: var(--gridc); }
 
