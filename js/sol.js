@@ -14,7 +14,7 @@
     const panel = h('dialog', { class: 'sol', 'aria-label': 'Sol' },
       h('div', { class: 'sol-head' }, face.el, h('div', {}, h('h2', {}, 'Sol'), sub), h('button', { type: 'button', class: 'sol-close', 'aria-label': 'Close the chat', onclick: () => panel.close() }, '✕')),
       log, chips, h('form', { class: 'sol-form', onsubmit: e => { e.preventDefault(); typed(); } }, input, go),
-      h('p', { class: 'muted sol-fine' }, 'Buttons are answered on this device. Typed questions go to an AI with your solar figures. It can be wrong, so check the screens.'));
+      h('p', { class: 'muted sol-fine' }, 'Buttons are answered on this device. Typed questions go to Google’s AI with your solar figures, and Google may read and use them, so type nothing private. It can be wrong: check the screens.'));
     const button = h('button', { class: 'sol-button', type: 'button', hidden: true, 'aria-label': 'Ask Sol about your solar', onclick: open }, small.el);
 
     /* Nightcap from 6 PM to 6 AM, Manila time. */
@@ -38,14 +38,14 @@
       return b;
     }
     const keep = (role, text) => { said.push({ role, text: text.slice(0, 1500) }); };
-    function reply(q, text) { bubble('him', words(text)); keep('user', q); keep('assistant', text); mood('talk', Math.min(4000, 900 + text.length * 14)); }
+    function reply(q, text, own) { bubble('him', words(text)); if (!own) { keep('user', q); keep('assistant', text); } mood('talk', Math.min(4000, 900 + text.length * 14)); }
 
     function quick(id, q) {
       if (busy) return;
       bubble('me', q);
       let text;
       try { text = SC.solAnswer(id, ctx.figures()); } catch (e) { console.error(e); text = 'I could not work that out.'; }
-      reply(q, text);
+      reply(q, text, id === 'payback'); // it names what the system cost, which is not for the AI
     }
     async function typed() {
       const q = input.value.trim();

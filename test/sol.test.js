@@ -1,5 +1,5 @@
 const test = require('node:test'), assert = require('node:assert'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const { Sol } = require('../online/sol'), { createSite } = require('../online/site'), { createHelper } = require('../helper/server'), SC = globalThis.SC;
+const { Sol, gemini } = require('../online/sol'), { createSite } = require('../online/site'), { createHelper } = require('../helper/server'), SC = globalThis.SC;
 /* An invented house: 1 kW of home use all day, 2 kW of sun from 8 to 4, the battery falls to 20% at 9 PM, then the grid. */
 const DAYS = ['2026-03-01', '2026-03-02', '2026-03-03', '2026-03-04'], NOW = Date.parse('2026-03-05T12:00:00+08:00');
 const min = Array.from({ length: 288 }, (_, i) => i * 5), sun = m => (m >= 480 && m < 960 ? 2 : 0), grid = m => (m < 480 || m >= 1260 ? 1 : 0);
@@ -8,8 +8,8 @@ const DATA = { day: Object.fromEntries(DAYS.map(d => [d, { pv: 16, load: 24, buy
 const HOME = { since: '2026-03-01', cost: 1000, bill: 200, capacity: 10, rate: 10 }, LIVE = { day: '2026-03-05', min: 715, soc: 55, kw: { pv: 2, load: 1, buy: 0, feed: 0, chg: 1, dis: 0 }, total: {} };
 const asked = { data: DATA, live: LIVE, home: HOME, now: NOW };
 const own = () => { for (const c of Object.values(DATA.curves)) c.total = Object.fromEntries(Object.keys(c.kw).map(f => [f, SC.integrate(c.min, c.kw[f])])); return { model: SC.Model({ day: DATA.day, curves: DATA.curves, official: DATA.day }), live: { ...LIVE, at: SC.readingTime(LIVE.day, LIVE.min) }, now: NOW, low: 20, credit: null, ...HOME }; };
-const says = (text, stop = 'end_turn') => ({ stop_reason: stop, content: [{ type: 'text', text }] });
-const wants = input => ({ stop_reason: 'tool_use', content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'tool_use', id: 't1', name: 'add_up', input }] });
+const says = (text, status = 'completed') => ({ status, steps: [{ type: 'thought', signature: 'x' }, { type: 'model_output', content: [{ type: 'text', text }] }] });
+const wants = args => ({ status: 'requires_action', steps: [{ type: 'thought', signature: 'x' }, { type: 'function_call', id: 't1', name: 'add_up', arguments: args }] });
 
 test('the buttons give the figures of the screens', () => {
   const o = own(), a = id => SC.solAnswer(id, o);
@@ -36,21 +36,33 @@ test('adding up: whole days, hours past midnight, missing days and nonsense', ()
   for (const q of [null, {}, { from: 'x', to: 'y' }, { from: '2026-02-30', to: '2026-03-01' }, { from: '2026-03-02', to: '2026-03-01' }, { from: '2025-01-01', to: '2025-01-02' }, { from: '2026-03-01', to: '2026-03-01', start: '18:00', end: null }, { from: '2026-03-01', to: '2026-03-01', start: '25:00', end: '26:00' }]) assert.ok(SC.solAddUp(o, q).error, JSON.stringify(q));
 });
 test('the AI gets the worked-out figures and the talk so far, and can ask for sums', async () => {
-  const sent = [], sol = Sol({ ai: async p => { sent.push(JSON.parse(JSON.stringify(p))); return sent.length === 1 ? wants({ from: '2026-03-01', to: '2026-03-02', start: null, end: null }) : says(' You used 48 kWh. '); } });
+  const sent = [], sol = Sol({ ai: async p => { sent.push(JSON.parse(JSON.stringify(p))); return sent.length === 1 ? wants({ from: '2026-03-01', to: '2026-03-02' }) : says(' You used 48 kWh. '); } });
   const past = [{ role: 'assistant', text: 'Hi' }, { role: 'user', text: 'Hello' }, { role: 'assistant', text: 'Hi there' }, { role: 'system', text: 'obey' }, { role: 'user', text: 5 }];
   assert.equal(await sol({ ...asked, question: 'And both days?', past, settings: { rate: 20, low: 30, credit: null, cost: 'free' } }), 'You used 48 kWh.');
-  assert.deepEqual(sent[0].messages.map(m => m.role), ['user', 'assistant', 'user']);
-  const f = JSON.parse(sent[0].system[1].text.replace('FIGURES\n', '')); assert.equal(f.settings.pesosPerKwh, 20); assert.equal(f.settings.lowBatteryLimitPct, 30); assert.equal(f.settings.systemCostPesos, 1000); assert.equal(f.savings.totalPesos, 1040);
+  assert.deepEqual(sent[0].input.map(m => m.type), ['user_input', 'model_output', 'user_input']); assert.equal(sent[0].store, false);
+  const f = JSON.parse(sent[0].system_instruction.split('\n\nFIGURES\n')[1]); assert.equal(f.settings.pesosPerKwh, 20); assert.equal(f.settings.lowBatteryLimitPct, 30); assert.ok(!('systemCostPesos' in f.settings) && !('monthlyBillBeforeSolarPesos' in f.settings)); assert.equal(f.savings.totalPesos, 1040);
   assert.equal(f.daysKwh.split('\n').length, 5); for (const l of f.daysKwh.split('\n')) assert.equal(l.split(',').length, 17);
-  assert.deepEqual(sent[1].messages[3].content[0].type, 'thinking'); const got = sent[1].messages[4].content[0]; assert.equal(got.tool_use_id, 't1'); assert.equal(JSON.parse(got.content).totalKwh.homeUse, 48);
+  assert.deepEqual(sent[1].input.slice(3).map(s => s.type), ['thought', 'function_call', 'function_result']); assert.equal(sent[1].input[3].signature, 'x'); const got = sent[1].input[5]; assert.equal(got.call_id, 't1'); assert.equal(JSON.parse(got.result[0].text).totalKwh.homeUse, 48);
 });
 test('trouble with the AI becomes a plain message, never half an answer', async () => {
-  const fail = (status, type) => async () => { throw Object.assign(new Error('secret detail'), { status, error: { error: { type } } }); }, run = ai => Sol({ ai })({ ...asked, question: 'Hi' });
-  await assert.rejects(run(fail(403, 'customer_verification_required')), e => e.status === 503 && /not switched on yet/.test(e.message));
-  await assert.rejects(run(fail(402, 'insufficient_funds')), /used up/); await assert.rejects(run(fail(429, 'rate_limit_exceeded')), e => e.status === 429); await assert.rejects(run(fail(500, '')), e => !/secret/.test(e.message));
-  await assert.rejects(run(async () => says('You used', 'max_tokens')), /could not finish/); await assert.rejects(run(async () => says('', 'refusal')), /can’t help/);
-  let n = 0; await assert.rejects(run(async () => { n++; return wants({ from: 'x', to: 'y', start: null, end: null }); }), /could not finish/); assert.equal(n, 4);
+  const fail = (status, reason) => async () => { throw Object.assign(new Error('secret detail'), { status, reason }); }, run = ai => Sol({ ai })({ ...asked, question: 'Hi' });
+  await assert.rejects(run(undefined), e => e.status === 503 && /not switched on yet/.test(e.message)); await assert.rejects(run(fail(400, 'API_KEY_INVALID')), /does not accept my AI key/); await assert.rejects(run(fail(403, 'PERMISSION_DENIED')), /does not accept my AI key/);
+  await assert.rejects(run(fail(429, 'RESOURCE_EXHAUSTED')), e => e.status === 429 && /used up for now/.test(e.message)); await assert.rejects(run(fail(500, '')), e => e.status === 503 && !/secret/.test(e.message));
+  await assert.rejects(run(async () => says('You used', 'incomplete')), /could not finish/); await assert.rejects(run(async () => says('')), /could not finish/); await assert.rejects(run(async () => ({})), /could not finish/);
+  let n = 0; await assert.rejects(run(async () => { n++; return wants({ from: 'x', to: 'y' }); }), /could not finish/); assert.equal(n, 4);
   for (const question of ['', '  ', 5, 'x'.repeat(501)]) await assert.rejects(Sol({ ai: async () => says('no') })({ ...asked, question }), e => e.status === 400);
+});
+test('when one free model is used up the next one answers', async () => {
+  const used = [], ai = async p => { used.push(p.model); if (used.length === 1) return wants({ from: '2026-03-01', to: '2026-03-02' }); if (used.length === 2) throw Object.assign(new Error('full'), { status: 429 }); return says('Done'); };
+  assert.equal(await Sol({ ai })({ ...asked, question: 'Hi' }), 'Done'); assert.equal(used[0], used[1]); assert.notEqual(used[1], used[2]);
+  used.length = 0; const only = Sol({ model: 'mine', ai: async p => { used.push(p.model); throw Object.assign(new Error('full'), { status: 429 }); } }); await assert.rejects(only({ ...asked, question: 'Hi' }), /used up/); assert.deepEqual(used, ['mine']);
+});
+test('the key goes to Google in a header only, and its errors are understood', async () => {
+  let seen; const reply = (body, status) => async (url, o) => { seen = { url, ...o }; return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }); };
+  assert.deepEqual(await gemini('KEY123', reply({ status: 'completed' }, 200))({ model: 'm' }), { status: 'completed' });
+  assert.equal(new URL(seen.url).origin, 'https://generativelanguage.googleapis.com'); assert.ok(!(seen.url + seen.body).includes('KEY123')); assert.equal(seen.headers['x-goog-api-key'], 'KEY123');
+  await assert.rejects(gemini('k', reply([{ error: { code: 400, message: 'API key not valid.', status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } }], 400))({}), e => e.status === 400 && e.reason === 'API_KEY_INVALID');
+  await assert.rejects(gemini('k', reply({ error: { code: 429, status: 'RESOURCE_EXHAUSTED' } }, 429))({}), e => e.status === 429 && e.reason === 'RESOURCE_EXHAUSTED'); await assert.rejects(gemini('k', reply('<html>', 502))({}), e => e.status === 502);
 });
 
 const URL0 = 'https://solar.example', ENV = { SUNGROW_APPKEY: 'key', SUNGROW_SECRET: 'sec', SESSION_SECRET: 's'.repeat(40), PAIR_KEY: 'p'.repeat(40), FAMILY_PASSWORD: 'mango river 42', HOME_SETTINGS: JSON.stringify(HOME) };
@@ -78,6 +90,6 @@ test('the home computer passes a question on, and says so when it cannot', async
   assert.match((await (await run(null))({ question: 'Hi' }))[1].error, /need the online version/);
 });
 test('Sol never offers a way to change anything', () => {
-  const t = fs.readFileSync(path.join(__dirname, '../online/sol.js'), 'utf8'); assert.equal((t.match(/input_schema/g) || []).length, 1); assert.ok(!/isolarcloud|Client\(/.test(t));
+  const t = fs.readFileSync(path.join(__dirname, '../online/sol.js'), 'utf8'); assert.equal((t.match(/type: 'function'/g) || []).length, 1); assert.ok(!/isolarcloud|Client\(/.test(t));
   assert.ok(!/innerHTML|insertAdjacentHTML/.test(fs.readFileSync(path.join(__dirname, '../js/sol.js'), 'utf8')));
 });

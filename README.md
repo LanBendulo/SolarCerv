@@ -48,8 +48,9 @@ The pixel sun in the corner. He is drawn in `js/sprite.js`, with no picture file
 
 - The buttons are answered on the device by `js/facts.js`, with the same functions as the screens. They cost nothing and need no AI.
 - Typed questions go to `online/sol.js`. The figures are worked out there first and given to the AI model with the question; for other periods the model can ask for a sum (`add_up`). It has no way to change anything.
-- What the AI service gets: the question, the last 8 messages, the energy and peso figures and the numbers from Settings. Not the plant name, account, keys or password. The talk itself is not stored by SolarCerv.
-- The model is reached through Vercel AI Gateway with the project's own short-lived token, so there is no AI key. The account needs a card on file before its free monthly credit works; until then typed questions say they are not switched on. Set `SOL_MODEL` in Vercel to use another model.
+- What Google gets: the question, the last 8 messages, the energy and peso figures, the rate, the battery size and the low-battery limit. Not the system cost, the bill before solar, the plant name, the power company, accounts, keys or password. SolarCerv does not store the talk.
+- On the free plan Google may use what it gets to improve its products, and people there may read it. Its terms say not to send personal or confidential things, and that the service is for people of 18 and over.
+- The model is Google Gemini on its free plan (`gemini-helium`, then `gemini-3.5-flash-lite` when the first is used up). The key is the Secret `GEMINI_API_KEY` in Vercel. Keep billing off in that Google project and it cannot cost anything: past the free limit Google refuses, and Sol says so. Without the key typed questions say they are not switched on. Set `SOL_MODEL` to use another model.
 - At most 150 typed questions a day. The home computer passes typed questions to the online version.
 
 ## Report files
