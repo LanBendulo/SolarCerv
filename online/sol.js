@@ -4,8 +4,10 @@
 for (const f of [() => require('../js/core'), () => require('../js/flow'), () => require('../js/alerts'), () => require('../js/facts')]) f();
 const SC = globalThis.SC;
 
-/* Google Gemini, free plan. Each model has its own free limit, so the second one steps in when the first is used up. */
+/* Google Gemini, free plan. Each model has its own free limit, so the second one steps in when the first is used up,
+   busy or slow. The first then rests for a while, so not every question has to wait for it. */
 const MODELS = ['gemini-helium', 'gemini-3.5-flash-lite'], GOOGLE = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const HURRY = 12e3, PATIENT = 40e3, REST = 10 * 6e4; // ms
 const ROUNDS = 4, QUESTION = 500, PAST = 8, PAST_TEXT = 1500;
 class SolError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
@@ -64,22 +66,25 @@ function talk(past) {
 
 /* Sends one request to Gemini. The key goes in a header and nowhere else. */
 function gemini(key, get = (...a) => fetch(...a)) {
-  return async body => {
-    const r = await get(GOOGLE, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(45000) });
-    const got = await r.json().catch(() => null);
-    if (r.ok && got) return got;
-    const e = ([].concat(got)[0] || {}).error || {}, why = (e.details || []).map(d => d.reason).filter(Boolean)[0];
-    throw Object.assign(new Error(e.message || 'No usable reply'), { status: r.status, reason: why || e.status || e.code || '' });
+  return async (body, wait = PATIENT) => {
+    try {
+      const r = await get(GOOGLE, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(wait) });
+      const got = await r.json().catch(e => { if (e.name === 'TimeoutError') throw e; return null; });
+      if (r.ok && got) return got;
+      const e = ([].concat(got)[0] || {}).error || {}, why = (e.details || []).map(d => d.reason).filter(Boolean)[0];
+      throw Object.assign(new Error(e.message || 'No usable reply'), { status: r.status, reason: why || e.status || e.code || '' });
+    } catch (e) { if (e.name === 'TimeoutError') throw Object.assign(new Error(`No answer in ${wait / 1000} s`), { status: 504, reason: 'slow' }); throw e; }
   };
 }
 
-function Sol({ ai, model, log = () => {} }) {
+function Sol({ ai, model, log = () => {}, now = Date.now }) {
+  const all = model ? [model] : MODELS, resting = new Map(), last = all[all.length - 1];
   /* A model that is used up, busy or gone is skipped for the next one. */
   async function send(params, models) {
     for (;;) {
-      try { return await ai({ model: models[0], ...params }); } catch (e) {
+      try { return await ai({ model: models[0], ...params }, models.length > 1 ? HURRY : PATIENT); } catch (e) {
         log(`Sol: ${models[0]} ${e.status || ''} ${e.reason || ''} ${String(e.message).slice(0, 200)}`);
-        if ([404, 429, 500, 503].includes(e.status) && models.length > 1) { models.shift(); continue; }
+        if ([404, 429, 500, 503, 504].includes(e.status) && models.length > 1) { resting.set(models.shift(), now() + REST); continue; }
         if (e.status === 401 || e.status === 403 || e.reason === 'API_KEY_INVALID') throw new SolError(503, 'Google does not accept my AI key, so I can’t answer typed questions. The buttons below still work.');
         if (e.status === 429) throw new SolError(429, 'My free questions are used up for now. Try again in a minute. If that does not help, try later today. The buttons below still work.');
         throw new SolError(503, 'I could not think of an answer just now. Try again in a minute.');
@@ -91,7 +96,7 @@ function Sol({ ai, model, log = () => {} }) {
     const question = typeof b.question === 'string' ? b.question.trim() : '';
     if (!question || question.length > QUESTION) throw new SolError(400, question ? `Keep the question under ${QUESTION} letters.` : 'Type a question first.');
     if (!ai) throw new SolError(503, 'My typed answers are not switched on yet. The buttons below already work.');
-    const o = figures(b), facts = SC.solFacts(o), input = [...talk(b.past), said('user_input', question)], models = model ? [model] : [...MODELS];
+    const o = figures(b), facts = SC.solFacts(o), input = [...talk(b.past), said('user_input', question)], models = all.filter(m => m === last || !(resting.get(m) > now()));
     delete facts.settings.systemCostPesos; delete facts.settings.monthlyBillBeforeSolarPesos; // not needed for an answer, so not sent
     for (let i = 0; i < ROUNDS; i++) {
       // store: false: Google keeps no copy of the talk for later requests. Its terms for the free plan still apply.

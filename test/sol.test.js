@@ -57,6 +57,11 @@ test('when one free model is used up the next one answers', async () => {
   assert.equal(await Sol({ ai })({ ...asked, question: 'Hi' }), 'Done'); assert.equal(used[0], used[1]); assert.notEqual(used[1], used[2]);
   used.length = 0; const only = Sol({ model: 'mine', ai: async p => { used.push(p.model); throw Object.assign(new Error('full'), { status: 429 }); } }); await assert.rejects(only({ ...asked, question: 'Hi' }), /used up/); assert.deepEqual(used, ['mine']);
 });
+test('a slow or busy model rests, so the next question does not wait for it', async () => {
+  let clock = 0; const used = [], ai = async (p, wait) => { used.push([p.model, wait]); if (p.model === 'gemini-helium') throw Object.assign(new Error('slow'), { status: 504 }); return says('Done'); }, sol = Sol({ ai, now: () => clock }), q = { ...asked, question: 'Hi' };
+  await sol(q); assert.equal(used.length, 2); assert.ok(used[0][1] < used[1][1]); await sol(q); assert.equal(used.length, 3); clock = 11 * 6e4; await sol(q); assert.equal(used.length, 5);
+  await assert.rejects(gemini('k', async (u, o) => { await new Promise((_, no) => { const t = setTimeout(() => {}, 1000); o.signal.addEventListener('abort', () => { clearTimeout(t); no(o.signal.reason); }); }); })({}, 20), e => e.status === 504);
+});
 test('the key goes to Google in a header only, and its errors are understood', async () => {
   let seen; const reply = (body, status) => async (url, o) => { seen = { url, ...o }; return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }); };
   assert.deepEqual(await gemini('KEY123', reply({ status: 'completed' }, 200))({ model: 'm' }), { status: 'completed' });
