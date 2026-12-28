@@ -197,7 +197,12 @@
   let shown = null, setPage = null;
   const tab = () => { const t = location.hash.slice(1).replace(/^night$/, 'day'); return TABS.includes(t) ? t : (helper && helper.connected) || demo || model.empty ? 'home' : 'history'; };
 
+  /* Sol, the chat. The buttons are answered on this device; typed questions go to the AI online. */
+  const sol = SC.Sol({ ask: b => api('/api/ask', b), figures: () => ({ model, live: (helper && helper.live) || null, lost: !!(helper && helper.lost), now: Date.now(), since: firstDay(), rate: prefs.rate, credit: credit(), low: prefs.low, capacity: prefs.capacity, cost: prefs.cost, bill: prefs.bill, currency: prefs.currency }) });
+  document.body.append(sol.button, sol.panel);
+
   function render() {
+    sol.show(!demo && !source.locked && !model.empty && !!helper);
     try { show(); } catch (e) {
       console.error(e);
       main.replaceChildren(stateCard('warn', 'This screen could not be shown', 'Your figures are safe. Reload the page, or try another screen.', h('button', { class: 'primary', onclick: () => location.reload() }, 'Reload')));

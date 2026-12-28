@@ -42,6 +42,16 @@ The same page on Vercel, for phones and for when the home computer is off. Every
 
 Secrets live only in Vercel environment variables: `SUNGROW_APPKEY`, `SUNGROW_SECRET`, `SESSION_SECRET`, `PAIR_KEY` (also in `online.json` on the home computer), `FAMILY_PASSWORD`, and `HOME_SETTINGS`, for example `{"since":"2026-01-31","cost":300000,"bill":9000,"capacity":10,"rate":13.48}`. The home computer reads the same settings from `home.json` in its data folder. None of this belongs in this repository, which is public.
 
+## Sol, the chat
+
+The pixel sun in the corner. He is drawn in `js/sprite.js`, with no picture files, and wears a nightcap from 6 PM to 6 AM.
+
+- The buttons are answered on the device by `js/facts.js`, with the same functions as the screens. They cost nothing and need no AI.
+- Typed questions go to `online/sol.js`. The figures are worked out there first and given to the AI model with the question; for other periods the model can ask for a sum (`add_up`). It has no way to change anything.
+- What the AI service gets: the question, the last 8 messages, the energy and peso figures and the numbers from Settings. Not the plant name, account, keys or password. The talk itself is not stored by SolarCerv.
+- The model is reached through Vercel AI Gateway with the project's own short-lived token, so there is no AI key. The account needs a card on file before its free monthly credit works; until then typed questions say they are not switched on. Set `SOL_MODEL` in Vercel to use another model.
+- At most 150 typed questions a day. The home computer passes typed questions to the online version.
+
 ## Report files
 
 Opening `index.html` directly also works, without live data.
@@ -61,4 +71,4 @@ Imports `.xlsx`, `.xls` and `.csv`. Data is kept in this browser only (IndexedDB
 - Night figures are in History when a day is open. Night = 6 PM to 6 AM the next morning, so it needs the daily report for both dates.
 - Battery time = first drop to 20% between noon and the next noon.
 
-Code: `helper/` fetches from Sungrow, `js/source.js` is the only place the page gets live figures from, `js/core.js` reads files and does the period sums, `js/flow.js` does the live sums, `js/picture.js` and `js/charts.js` draw, `js/alerts.js` decides what needs attention, `js/home.js`, `js/day.js`, `js/savings.js`, `js/records.js` and `js/settings.js` are those tabs, `icons/` and `manifest.webmanifest` are for adding it to a home screen, `js/app.js` is the rest. `helper/collector.js` decides what to fetch and is used by the helper and the online version, `api/` and `online/` are the online version. Tests: `node --test`.
+Code: `helper/` fetches from Sungrow, `js/source.js` is the only place the page gets live figures from, `js/core.js` reads files and does the period sums, `js/flow.js` does the live sums, `js/picture.js` and `js/charts.js` draw, `js/alerts.js` decides what needs attention, `js/home.js`, `js/day.js`, `js/savings.js`, `js/records.js` and `js/settings.js` are those tabs, `js/facts.js`, `js/sprite.js` and `js/sol.js` are Sol, `icons/` and `manifest.webmanifest` are for adding it to a home screen, `js/app.js` is the rest. `helper/collector.js` decides what to fetch and is used by the helper and the online version, `api/` and `online/` are the online version. Tests: `node --test`.

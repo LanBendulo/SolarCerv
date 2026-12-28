@@ -3,20 +3,23 @@
      store: private file storage, {get(name) -> {body, tag} | null, put(name, body, tag) -> tag}. put fails with
             .conflict when the file is no longer the one with that tag.
      cache: short memory shared between running copies, {get(key), set(key, value, seconds)}. It may forget.
-     later: keeps work going after the answer was sent. */
+     later: keeps work going after the answer was sent.
+     ai: sends one request to the AI model and returns its message. Sol's own rules are in sol.js. */
 'use strict';
 const crypto = require('node:crypto'), zlib = require('node:zlib');
 const { Client, ApiError } = require('../helper/isolarcloud');
 const { Collector, LIVE_MS, dayOf } = require('../helper/collector');
+const { Sol, SolError } = require('./sol');
 
 const COOKIE = '__Host-solarcerv', STAY = 90 * 86400, HOUR = 36e5;
 const TRIES = 8, TRY_WINDOW = 15 * 60; // wrong passwords per address, per 15 minutes
 const RUN_MS = 200000, SAVE_MS = HOUR, WAIT_MS = 7000;
 const NEEDED = ['SUNGROW_APPKEY', 'SUNGROW_SECRET', 'SESSION_SECRET', 'FAMILY_PASSWORD'];
+const ASKS = 150; // questions to the AI a day, for the whole family
 const HOME = ['since', 'cost', 'bill', 'capacity', 'rate'];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-function createSite({ env, store, cache, later, host, gap, now = Date.now, wait = WAIT_MS, slow = 600, log = () => {} }) {
+function createSite({ env, store, cache, later, ai, host, gap, now = Date.now, wait = WAIT_MS, slow = 600, log = () => {} }) {
   const ready = NEEDED.every(k => env[k]) && env.FAMILY_PASSWORD.length >= 10 && env.SESSION_SECRET.length >= 32;
   const derive = use => crypto.createHmac('sha256', env.SESSION_SECRET).update(use).digest();
   const same = (a, b) => { const h = x => crypto.createHash('sha256').update(String(x)).digest(); return crypto.timingSafeEqual(h(a), h(b)); };
@@ -145,9 +148,26 @@ function createSite({ env, store, cache, later, host, gap, now = Date.now, wait 
     return new Response(b, { status: code, headers: h });
   }
   async function readBody(req) {
-    if (!/^application\/json/.test(req.headers.get('content-type') || '') || Number(req.headers.get('content-length')) > 10000) return null;
+    if (!/^application\/json/.test(req.headers.get('content-type') || '') || Number(req.headers.get('content-length')) > 30000) return null;
     const raw = await req.text();
-    try { const j = raw.length <= 10000 ? JSON.parse(raw) : null; return j && typeof j === 'object' ? j : null; } catch (e) { return null; }
+    try { const j = raw.length <= 30000 ? JSON.parse(raw) : null; return j && typeof j === 'object' ? j : null; } catch (e) { return null; }
+  }
+  const paired = req => !!env.PAIR_KEY && env.PAIR_KEY.length >= 32 && same((req.headers.get('authorization') || '').replace(/^Bearer /, ''), env.PAIR_KEY);
+
+  /* ---------- Sol, the chat ---------- */
+  const sol = Sol({ ai, model: env.SOL_MODEL, log });
+  let asks = { day: '', n: 0 };
+  async function ask(b) {
+    const day = dayOf(now()), seen = await cache.get('asks').catch(() => null);
+    if (asks.day !== day) asks = { day, n: 0 };
+    if (seen && seen.day === day) asks.n = Math.max(asks.n, seen.n);
+    if (asks.n >= ASKS) return send(429, { error: `Sol has answered ${ASKS} questions today. Ask again tomorrow, or use the buttons.` });
+    asks.n++; await cache.set('asks', asks, 86400).catch(() => {});
+    await look();
+    try { return send(200, { answer: await sol({ ...b, home: home(), data: box.data(), live: box.live, now: now() }) }); } catch (e) {
+      if (!(e instanceof SolError)) throw e;
+      return send(e.status, { error: e.message });
+    }
   }
   const tooMany = () => send(429, { error: 'Too many wrong tries. Wait 15 minutes, then try again.' });
 
@@ -157,11 +177,18 @@ function createSite({ env, store, cache, later, host, gap, now = Date.now, wait 
       if (!post && req.method !== 'GET') return send(405, { error: 'Not allowed.' });
       if (!ready) return send(401, { locked: true, ready: false, error: 'Live figures are switched off, because no family password has been set.' });
       if (path === '/api/pass') return post ? await handPass(req) : send(405, { error: 'Not allowed.' });
+      if (path === '/api/ask' && post && req.headers.get('authorization')) { // from the home computer, which has no sign-in here
+        if (await tries(req) >= TRIES) return tooMany();
+        if (!paired(req)) { await wrong(req); return send(403, { error: 'This computer is not linked to the online version.' }); }
+        const b = await readBody(req);
+        return b ? await ask(b) : send(400, { error: 'Not allowed.' });
+      }
       if (post) { // other websites must not be able to press our buttons
         if (req.headers.get('origin') !== url.origin) return send(403, { error: 'Not allowed.' });
         const b = await readBody(req);
         if (!b) return send(400, { error: 'Not allowed.' });
         if (path === '/api/logout') return send(200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
+        if (path === '/api/ask') return signedIn(req) ? await ask(b) : send(401, { locked: true, ready: true, error: 'Sign in with the family password.' });
         if (path !== '/api/login') return send(404, { error: 'Not found.' });
         if (await tries(req) >= TRIES) return tooMany();
         if (typeof b.password !== 'string' || !same(b.password.trim(), env.FAMILY_PASSWORD)) { await wrong(req); return send(403, { error: 'That is not the family password.' }); }
@@ -178,8 +205,7 @@ function createSite({ env, store, cache, later, host, gap, now = Date.now, wait 
   /* For the helper on the home computer only: it hands the pass over once, and later asks for the current one. */
   async function handPass(req) {
     if (await tries(req) >= TRIES) return tooMany();
-    const key = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
-    if (!env.PAIR_KEY || env.PAIR_KEY.length < 32 || !same(key, env.PAIR_KEY)) { await wrong(req); return send(403, { error: 'This computer is not linked to the online version.' }); }
+    if (!paired(req)) { await wrong(req); return send(403, { error: 'This computer is not linked to the online version.' }); }
     const b = await readBody(req);
     if (!b) return send(400, { error: 'Not allowed.' });
     if (b.set) {

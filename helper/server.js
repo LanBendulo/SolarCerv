@@ -51,12 +51,12 @@ function createHelper(opt = {}) {
 
   /* Only one place may renew the access pass, because each renewal replaces the old one. Once there is an online
      version it does that, day and night, and this computer asks it for the current pass. */
-  async function askOnline(body) {
+  async function askOnline(body, to = '/api/pass', wait = 40000) {
     let r, j;
     try {
-      r = await fetch(online.url + '/api/pass', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(40000), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + online.key }, body: JSON.stringify(body) });
+      r = await fetch(online.url + to, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(wait), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + online.key }, body: JSON.stringify(body) });
       j = await r.json();
-    } catch (e) { throw new Error('Could not reach the online version of SolarCerv, which looks after the access. Check the internet connection.'); }
+    } catch (e) { throw new Error('Could not reach the online version of SolarCerv, which this needs. Check the internet connection.'); }
     if (!r.ok) throw Object.assign(new Error(j.error || 'The online version refused the request.'), { fatal: !!j.gone });
     return j;
   }
@@ -157,11 +157,15 @@ function createHelper(opt = {}) {
       if (req.method === 'POST') { // other websites must not be able to press our buttons
         if (!hosts.some(h => req.headers.origin === 'http://' + h) || !/^application\/json/.test(req.headers['content-type'] || '')) return send(403, { error: 'Not allowed.' });
         let raw = '';
-        for await (const c of req) { raw += c; if (raw.length > 10000) return send(413, { error: 'Too large.' }); }
+        for await (const c of req) { raw += c; if (raw.length > 30000) return send(413, { error: 'Too large.' }); }
         try {
           if (url === '/api/setup') await setup(JSON.parse(raw || '{}'));
           else if (url === '/api/oauth/start') return send(200, { url: oauthStart(JSON.parse(raw || '{}')) });
-          else if (url === '/api/disconnect') await disconnect();
+          else if (url === '/api/ask') { // Sol's AI lives online, where its access is
+            if (!online || !online.sent) throw new Error('Typed questions need the online version of SolarCerv. The buttons work here.');
+            const { question, past, settings } = JSON.parse(raw || '{}');
+            return send(200, { answer: (await askOnline({ question, past, settings }, '/api/ask', 120000)).answer });
+          } else if (url === '/api/disconnect') await disconnect();
           else return send(404, { error: 'Not found.' });
           return send(200, status());
         } catch (e) { return send(400, { error: e.message }); }

@@ -321,3 +321,43 @@ button.danger { color: var(--bad); }
 /* A phone on its side is not tall: keep the tab bar thin. */
 @media (max-width: 720px) and (max-height: 460px) { .tabs a { flex-direction: row; gap: 5px; min-height: 44px; } .tabs svg { width: 18px; height: 18px; } main { padding-bottom: calc(68px + env(safe-area-inset-bottom)); } }
 @media print { .actions, .nav, .tabs { display: none; } .card { break-inside: avoid; } }
+
+/* ---------- Sol, the pixel sun and the chat ---------- */
+.sol-sprite { width: 64px; height: 64px; border-radius: 0; overflow: visible; flex: none; }
+.sol-sprite .px { visibility: hidden; } .sol-sprite .body, .sol-sprite .ray-a { visibility: visible; }
+.sol-sprite .ray-a { animation: px-a 1.2s steps(1) infinite; } .sol-sprite .ray-b { animation: px-b 1.2s steps(1) infinite; }
+.sol-sprite[data-mood="idle"] .f-open { animation: px-open 4.2s steps(1) infinite; } .sol-sprite[data-mood="idle"] .f-blink { animation: px-blink 4.2s steps(1) infinite; }
+.sol-sprite[data-mood="think"] .f-think, .sol-sprite[data-mood="oops"] .f-oops, .sol-sprite[data-mood="sleep"] :is(.f-sleep, .cap) { visibility: visible; }
+.sol-sprite[data-mood="think"] .dots path { visibility: visible; animation: px-pulse 1s steps(2, jump-none) infinite alternate; }
+.sol-sprite[data-mood="think"] :is(.ray-a, .ray-b) { animation-duration: .5s; }
+.sol-sprite[data-mood="talk"] .f-open { animation: px-a .36s steps(1) infinite; } .sol-sprite[data-mood="talk"] .f-talk { animation: px-b .36s steps(1) infinite; }
+.sol-sprite[data-mood="sleep"] :is(.ray-a, .ray-b) { animation-duration: 3.6s; } .sol-sprite[data-mood="sleep"] .zed { animation: px-zed 3s steps(6) infinite; }
+@keyframes px-a { 0% { visibility: visible; } 50%, 100% { visibility: hidden; } }
+@keyframes px-b { 0% { visibility: hidden; } 50%, 100% { visibility: visible; } }
+@keyframes px-open { 0% { visibility: visible; } 95%, 100% { visibility: hidden; } }
+@keyframes px-blink { 0% { visibility: hidden; } 95%, 100% { visibility: visible; } }
+@keyframes px-pulse { from { opacity: .25; } to { opacity: 1; } }
+@keyframes px-zed { from { visibility: visible; transform: translate(0, 3px); opacity: 1; } to { visibility: visible; transform: translate(3px, -6px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sol-sprite .px, .sol-sprite .px path { animation: none !important; } .sol-sprite[data-mood="idle"] .f-open, .sol-sprite[data-mood="talk"] .f-open, .sol-sprite[data-mood="sleep"] .zed { visibility: visible; } }
+.sol-button { position: fixed; z-index: 9; right: max(20px, env(safe-area-inset-right)); bottom: 20px; width: 72px; height: 72px; padding: 5px; border-radius: 50%; display: grid; place-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+.has-sol main { padding-bottom: 110px; }
+dialog.sol { position: fixed; inset: auto 20px 104px auto; margin: 0; z-index: 12; width: 390px; height: min(640px, calc(100dvh - 130px)); max-height: none; padding: 0; overflow: hidden; flex-direction: column; border: 1px solid var(--border); box-shadow: 0 16px 48px rgba(0,0,0,.28); }
+dialog.sol[open] { display: flex; } dialog.sol:focus { outline: 0; }
+.sol-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: var(--gold); flex: none; } .sol-head .big { width: 64px; height: 64px; } .sol-head > div { flex: 1; min-width: 0; } .sol-head h2 { font-size: 20px; margin: 0; } .sol-head p { font-size: 13px; }
+.sol-close { width: 44px; height: 44px; padding: 0; flex: none; }
+.sol-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.sol-msg { max-width: 88%; padding: 10px 14px; border-radius: 18px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; } .sol-msg > * + * { margin-top: 6px; } .sol-msg ul { padding-left: 18px; }
+.sol-msg.him { align-self: flex-start; background: var(--wash); border-bottom-left-radius: 5px; } .sol-msg.me { align-self: flex-end; background: var(--ink); color: var(--surface); border-bottom-right-radius: 5px; }
+.sol-msg.wait { color: var(--ink-2); } .sol-msg.bad { box-shadow: inset 3px 0 0 var(--bad); }
+.sol-chips { flex: none; display: flex; gap: 8px; overflow-x: auto; padding: 4px 16px 10px; scrollbar-width: thin; } .sol-chips button { flex: none; font-size: 14px; min-height: 44px; border-radius: 22px; } .sol-chips[inert] { opacity: .5; }
+.sol-form { flex: none; display: flex; gap: 8px; padding: 0 16px; } .sol-form input { flex: 1; width: auto; min-width: 0; min-height: 46px; margin: 0; font-size: 16px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 12px; } .sol-form button { min-height: 46px; }
+.sol-fine { flex: none; font-size: 12px; line-height: 1.4; padding: 8px 16px 12px; }
+@media (max-width: 720px) {
+  .sol-button { width: 64px; height: 64px; right: max(12px, env(safe-area-inset-right)); bottom: calc(72px + env(safe-area-inset-bottom)); } .sol-button .sol-sprite { width: 54px; height: 54px; }
+  .has-sol main { padding-bottom: calc(148px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 720px), (max-height: 460px) {
+  dialog.sol { inset: 0; width: 100%; max-width: none; height: 100dvh; border: 0; border-radius: 0; box-shadow: none; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+}
+@media (max-height: 460px) { .sol-head { padding: 4px 16px; } .sol-head .big { width: 44px; height: 44px; } .sol-fine { display: none; } .sol-form { padding-bottom: 8px; } }
+@media print { .sol-button, dialog.sol { display: none; } }

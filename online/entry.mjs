@@ -1,4 +1,6 @@
-/* Connects the online version to Vercel: private Blob storage, the shared cache and background work. */
+/* Connects the online version to Vercel: private Blob storage, the shared cache, background work and the AI Gateway. */
+import Anthropic from '@anthropic-ai/sdk';
+import { getVercelOidcToken } from '@vercel/oidc';
 import { get, put, BlobPreconditionFailedError } from '@vercel/blob';
 import { getCache, waitUntil } from '@vercel/functions';
 import site from './site.js';
@@ -15,5 +17,7 @@ const store = {
   }
 };
 const cache = { get: async k => getCache().get(k), set: async (k, v, ttl) => getCache().set(k, v, { ttl }) };
+/* Vercel's AI Gateway knows this project by its own short-lived token, so there is no AI key to keep. */
+const ai = async params => new Anthropic({ apiKey: await getVercelOidcToken(), baseURL: 'https://ai-gateway.vercel.sh', timeout: 60000, maxRetries: 1 }).messages.create(params);
 
-export const { handle, keep } = site.createSite({ env: process.env, store, cache, later: waitUntil, log: m => console.error(m) });
+export const { handle, keep } = site.createSite({ env: process.env, store, cache, later: waitUntil, ai, log: m => console.error(m) });
