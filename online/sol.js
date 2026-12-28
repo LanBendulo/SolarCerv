@@ -4,10 +4,10 @@
 for (const f of [() => require('../js/core'), () => require('../js/flow'), () => require('../js/alerts'), () => require('../js/facts')]) f();
 const SC = globalThis.SC;
 
-/* Google Gemini, free plan. Each model has its own free limit, so the second one steps in when the first is used up,
-   busy or slow. The first then rests for a while, so not every question has to wait for it. */
-const MODELS = ['gemini-helium', 'gemini-3.5-flash-lite'], GOOGLE = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-const HURRY = 12e3, PATIENT = 40e3, REST = 10 * 6e4; // ms
+/* Google Gemini, free plan. Free models are often busy and each has its own free limit, so the next one steps in when one is
+   used up, busy or slow. That one then rests for a while, so not every question has to wait for it. */
+const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-helium'], GOOGLE = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const HURRY = 12e3, PATIENT = 30e3, REST = 5 * 6e4, AGAIN = 2500; // ms
 const ROUNDS = 4, QUESTION = 500, PAST = 8, PAST_TEXT = 1500;
 class SolError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
@@ -77,14 +77,15 @@ function gemini(key, get = (...a) => fetch(...a)) {
   };
 }
 
-function Sol({ ai, model, log = () => {}, now = Date.now }) {
+function Sol({ ai, model, log = () => {}, now = Date.now, again = AGAIN }) {
   const all = model ? [model] : MODELS, resting = new Map(), last = all[all.length - 1];
   /* A model that is used up, busy or gone is skipped for the next one. */
   async function send(params, models) {
-    for (;;) {
+    for (let tries = 0; ;) {
       try { return await ai({ model: models[0], ...params }, models.length > 1 ? HURRY : PATIENT); } catch (e) {
         log(`Sol: ${models[0]} ${e.status || ''} ${e.reason || ''} ${String(e.message).slice(0, 200)}`);
         if ([404, 429, 500, 503, 504].includes(e.status) && models.length > 1) { resting.set(models.shift(), now() + REST); continue; }
+        if (e.status === 503 && !tries++) { await new Promise(r => setTimeout(r, again)); if (!model) models.unshift(all[0]); continue; } // all busy: once more from the first
         if (e.status === 401 || e.status === 403 || e.reason === 'API_KEY_INVALID') throw new SolError(503, 'Google does not accept my AI key, so I can’t answer typed questions. The buttons below still work.');
         if (e.status === 429) throw new SolError(429, 'My free questions are used up for now. Try again in a minute. If that does not help, try later today. The buttons below still work.');
         throw new SolError(503, 'I could not think of an answer just now. Try again in a minute.');

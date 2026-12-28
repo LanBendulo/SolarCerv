@@ -58,8 +58,10 @@ test('when one free model is used up the next one answers', async () => {
   used.length = 0; const only = Sol({ model: 'mine', ai: async p => { used.push(p.model); throw Object.assign(new Error('full'), { status: 429 }); } }); await assert.rejects(only({ ...asked, question: 'Hi' }), /used up/); assert.deepEqual(used, ['mine']);
 });
 test('a slow or busy model rests, so the next question does not wait for it', async () => {
-  let clock = 0; const used = [], ai = async (p, wait) => { used.push([p.model, wait]); if (p.model === 'gemini-helium') throw Object.assign(new Error('slow'), { status: 504 }); return says('Done'); }, sol = Sol({ ai, now: () => clock }), q = { ...asked, question: 'Hi' };
-  await sol(q); assert.equal(used.length, 2); assert.ok(used[0][1] < used[1][1]); await sol(q); assert.equal(used.length, 3); clock = 11 * 6e4; await sol(q); assert.equal(used.length, 5);
+  let clock = 0; const used = [], ai = async (p, wait) => { used.push([p.model, wait]); if (p.model === used[0][0]) throw Object.assign(new Error('slow'), { status: 504 }); return says('Done'); }, sol = Sol({ ai, now: () => clock }), q = { ...asked, question: 'Hi' };
+  await sol(q); assert.equal(used.length, 2); assert.ok(used[0][1] <= 15000); await sol(q); assert.equal(used.length, 3); clock = 6 * 6e4; await sol(q); assert.equal(used.length, 5);
+  const tried = [], busy = Sol({ again: 1, ai: async p => { tried.push(p.model); if (tried.length < 4) throw Object.assign(new Error('busy'), { status: 503 }); return says('At last'); } }); assert.equal(await busy(q), 'At last'); assert.equal(new Set(tried.slice(0, 3)).size, 3); assert.equal(tried[3], tried[0]);
+  let n = 0; await assert.rejects(Sol({ again: 1, ai: async () => { n++; throw Object.assign(new Error('busy'), { status: 503 }); } })(q), /Try again/); assert.ok(n <= 6);
   await assert.rejects(gemini('k', async (u, o) => { await new Promise((_, no) => { const t = setTimeout(() => {}, 1000); o.signal.addEventListener('abort', () => { clearTimeout(t); no(o.signal.reason); }); }); })({}, 20), e => e.status === 504);
 });
 test('the key goes to Google in a header only, and its errors are understood', async () => {
