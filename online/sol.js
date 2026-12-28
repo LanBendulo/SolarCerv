@@ -4,10 +4,10 @@
 for (const f of [() => require('../js/core'), () => require('../js/flow'), () => require('../js/alerts'), () => require('../js/facts')]) f();
 const SC = globalThis.SC;
 
-/* Google Gemini, free plan. Free models are often busy and each has its own free limit, so the next one steps in when one is
-   used up, busy or slow. That one then rests for a while, so not every question has to wait for it. */
-const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-helium'], GOOGLE = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-const HURRY = 12e3, PATIENT = 30e3, REST = 5 * 6e4, AGAIN = 2500; // ms
+/* Google Gemini, free plan. Free models are often busy for a moment and each has its own free limit, so when one is used up,
+   busy or slow the next one takes over. That one then goes to the back of the line for a while. */
+const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'], GOOGLE = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const ONE = 15e3, WHOLE = 45e3, REST = 5 * 6e4, PAUSE = 2500, TRIES = 4; // ms: one try, a whole question, back of the line, a breather
 const ROUNDS = 4, QUESTION = 500, PAST = 8, PAST_TEXT = 1500;
 class SolError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
@@ -66,7 +66,7 @@ function talk(past) {
 
 /* Sends one request to Gemini. The key goes in a header and nowhere else. */
 function gemini(key, get = (...a) => fetch(...a)) {
-  return async (body, wait = PATIENT) => {
+  return async (body, wait = ONE) => {
     try {
       const r = await get(GOOGLE, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(wait) });
       const got = await r.json().catch(e => { if (e.name === 'TimeoutError') throw e; return null; });
@@ -77,17 +77,21 @@ function gemini(key, get = (...a) => fetch(...a)) {
   };
 }
 
-function Sol({ ai, model, log = () => {}, now = Date.now, again = AGAIN }) {
-  const all = model ? [model] : MODELS, resting = new Map(), last = all[all.length - 1];
-  /* A model that is used up, busy or gone is skipped for the next one. */
-  async function send(params, models) {
-    for (let tries = 0; ;) {
-      try { return await ai({ model: models[0], ...params }, models.length > 1 ? HURRY : PATIENT); } catch (e) {
-        log(`Sol: ${models[0]} ${e.status || ''} ${e.reason || ''} ${String(e.message).slice(0, 200)}`);
-        if ([404, 429, 500, 503, 504].includes(e.status) && models.length > 1) { resting.set(models.shift(), now() + REST); continue; }
-        if (e.status === 503 && !tries++) { await new Promise(r => setTimeout(r, again)); if (!model) models.unshift(all[0]); continue; } // all busy: once more from the first
+function Sol({ ai, model, log = () => {}, now = Date.now, pause = PAUSE }) {
+  const all = model ? [model] : MODELS, resting = new Map();
+  async function send(params, models, end) {
+    for (let n = 1; ; n++) {
+      const name = models[0];
+      try { return await ai({ model: name, ...params }, Math.max(1000, Math.min(ONE, end - now()))); } catch (e) {
+        log(`Sol: ${name} ${e.status || ''} ${e.reason || ''} ${String(e.message).slice(0, 200)}`);
         if (e.status === 401 || e.status === 403 || e.reason === 'API_KEY_INVALID') throw new SolError(503, 'Google does not accept my AI key, so I can’t answer typed questions. The buttons below still work.');
+        const busy = [500, 503, 504].includes(e.status);
+        if (busy || e.status === 404 || e.status === 429) { // used up or gone: not again for this question
+          resting.set(name, now() + REST); models.shift(); if (busy) models.push(name);
+          if (models.length && n < TRIES && end - now() > 5000) { if (n % all.length === 0) await new Promise(r => setTimeout(r, pause)); continue; }
+        }
         if (e.status === 429) throw new SolError(429, 'My free questions are used up for now. Try again in a minute. If that does not help, try later today. The buttons below still work.');
+        if (busy) throw new SolError(503, 'Google’s free AI is very busy right now. Try again in a minute, or use the buttons below.');
         throw new SolError(503, 'I could not think of an answer just now. Try again in a minute.');
       }
     }
@@ -97,11 +101,11 @@ function Sol({ ai, model, log = () => {}, now = Date.now, again = AGAIN }) {
     const question = typeof b.question === 'string' ? b.question.trim() : '';
     if (!question || question.length > QUESTION) throw new SolError(400, question ? `Keep the question under ${QUESTION} letters.` : 'Type a question first.');
     if (!ai) throw new SolError(503, 'My typed answers are not switched on yet. The buttons below already work.');
-    const o = figures(b), facts = SC.solFacts(o), input = [...talk(b.past), said('user_input', question)], models = all.filter(m => m === last || !(resting.get(m) > now()));
+    const o = figures(b), facts = SC.solFacts(o), input = [...talk(b.past), said('user_input', question)], end = now() + WHOLE, late = m => resting.get(m) > now(), models = [...all.filter(m => !late(m)), ...all.filter(late)];
     delete facts.settings.systemCostPesos; delete facts.settings.monthlyBillBeforeSolarPesos; // not needed for an answer, so not sent
     for (let i = 0; i < ROUNDS; i++) {
       // store: false: Google keeps no copy of the talk for later requests. Its terms for the free plan still apply.
-      const r = await send({ store: false, system_instruction: RULES + '\n\nFIGURES\n' + JSON.stringify(facts), tools: [TOOL], generation_config: { thinking_level: 'low', max_output_tokens: 4000 }, input }, models);
+      const r = await send({ store: false, system_instruction: RULES + '\n\nFIGURES\n' + JSON.stringify(facts), tools: [TOOL], generation_config: { thinking_level: 'low', max_output_tokens: 4000 }, input }, models, end);
       const steps = Array.isArray(r.steps) ? r.steps : [], calls = steps.filter(s => s.type === 'function_call');
       if (calls.length) {
         input.push(...steps, ...calls.map(c => {

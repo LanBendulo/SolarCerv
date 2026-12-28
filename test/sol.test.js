@@ -57,11 +57,13 @@ test('when one free model is used up the next one answers', async () => {
   assert.equal(await Sol({ ai })({ ...asked, question: 'Hi' }), 'Done'); assert.equal(used[0], used[1]); assert.notEqual(used[1], used[2]);
   used.length = 0; const only = Sol({ model: 'mine', ai: async p => { used.push(p.model); throw Object.assign(new Error('full'), { status: 429 }); } }); await assert.rejects(only({ ...asked, question: 'Hi' }), /used up/); assert.deepEqual(used, ['mine']);
 });
-test('a slow or busy model rests, so the next question does not wait for it', async () => {
-  let clock = 0; const used = [], ai = async (p, wait) => { used.push([p.model, wait]); if (p.model === used[0][0]) throw Object.assign(new Error('slow'), { status: 504 }); return says('Done'); }, sol = Sol({ ai, now: () => clock }), q = { ...asked, question: 'Hi' };
-  await sol(q); assert.equal(used.length, 2); assert.ok(used[0][1] <= 15000); await sol(q); assert.equal(used.length, 3); clock = 6 * 6e4; await sol(q); assert.equal(used.length, 5);
-  const tried = [], busy = Sol({ again: 1, ai: async p => { tried.push(p.model); if (tried.length < 4) throw Object.assign(new Error('busy'), { status: 503 }); return says('At last'); } }); assert.equal(await busy(q), 'At last'); assert.equal(new Set(tried.slice(0, 3)).size, 3); assert.equal(tried[3], tried[0]);
-  let n = 0; await assert.rejects(Sol({ again: 1, ai: async () => { n++; throw Object.assign(new Error('busy'), { status: 503 }); } })(q), /Try again/); assert.ok(n <= 6);
+test('a slow or busy model goes to the back of the line, and nobody waits without end', async () => {
+  let clock = 0; const used = [], bad = status => Object.assign(new Error('x'), { status }), q = { ...asked, question: 'Hi' }, first = () => used[0];
+  const sol = Sol({ pause: 1, now: () => clock, ai: async p => { used.push(p.model); if (p.model === first()) throw bad(504); return says('Done'); } });
+  await sol(q); assert.equal(used.length, 2); await sol(q); assert.equal(used.length, 3); clock = 6 * 6e4; await sol(q); assert.equal(used.length, 5);
+  let n = 0; const busy = Sol({ pause: 1, ai: async () => { if (++n < 4) throw bad(503); return says('At last'); } }); assert.equal(await busy(q), 'At last');
+  n = 0; await assert.rejects(Sol({ pause: 1, ai: async () => { n++; throw bad(503); } })(q), /very busy/); assert.equal(n, 4);
+  n = 0; let t = 0; await assert.rejects(Sol({ pause: 1, now: () => t, ai: async (p, wait) => { n++; assert.ok(wait <= 15000); t += wait; throw bad(504); } })(q), /very busy/); assert.ok(t <= 45000); assert.equal(n, 3);
   await assert.rejects(gemini('k', async (u, o) => { await new Promise((_, no) => { const t = setTimeout(() => {}, 1000); o.signal.addEventListener('abort', () => { clearTimeout(t); no(o.signal.reason); }); }); })({}, 20), e => e.status === 504);
 });
 test('the key goes to Google in a header only, and its errors are understood', async () => {
